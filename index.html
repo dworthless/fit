@@ -264,7 +264,7 @@ const DEF={theme:'system',accent:'orange',textSize:'m',
   wunit:'oz',wserv:8,wgoal:64,
   times:[{id:'morning',name:'Morning'},{id:'midday',name:'Midday'},{id:'evening',name:'Evening'},{id:'bedtime',name:'Bedtime'},{id:'any',name:'Any time'}],
   locs:[{id:'fridge',name:'Fridge'},{id:'pantry',name:'Pantry'},{id:'freezer',name:'Freezer'}],autoList:true,
-  weekStart:1,dayStart:0,clock:'auto',goalWt:'',aiNotes:''};
+  weekStart:1,dayStart:0,clock:'auto',goalWt:'',aiNotes:'',wAmEnd:11,wLater:'adjust'};
 let _sc=null,_scSrc=null;
 function settings(){
   const raw=S.meta.get('settings')||{};if(raw===_scSrc&&_sc)return _sc;
@@ -495,7 +495,7 @@ CARDS.training=(d,s)=>{
   return card('Training',`<div class="week">${days.map(x=>`<div class="${set.has(x)?'y':''} ${x===d?'t':''}">${esc(pd(x).toLocaleDateString(undefined,{weekday:'narrow'}))}<span></span></div>`).join('')}</div>
   ${tw.length?tw.map(w=>`<button class="cell tapc" style="padding:10px 0;margin-top:8px" data-a="editWorkout" data-v="${esc(w.id)}"><span class="t">${esc(w.name||'Workout')}<span class="s">${esc(wSummary(w))}</span></span><span class="chev">›</span></button>`).join(''):`<button class="btnp" style="margin-top:14px" data-a="newWorkout">Start a workout</button>`}`,`<span>${cnt} of ${s.wpw} this week</span>`);
 };
-CARDS.weight=(d,s)=>{const W=arr('weights').sort((a,b)=>b.date.localeCompare(a.date))[0];return `<div class="gh"><b>Body weight</b></div>`+grp(null,`<button class="cell tapc" data-a="logWeight"><span class="t">${W?`${r1(conv(W.w,W.u||'lb',s.unit))} ${s.unit}<span class="s">${esc(fmtD(W.date))}</span>`:'Log your weight'}</span><span class="btnt">Log</span></button>`)};
+CARDS.weight=(d,s)=>{const W=weightSeries(),last=W.raw[W.raw.length-1],tr=W.trend[W.trend.length-1];return `<div class="gh"><b>Body weight</b></div>`+grp(null,`<button class="cell tapc" data-a="go" data-v="${tabsOn().includes('progress')?'progress':'today'}"><span class="t">${tr?`${r1(tr.y)} ${s.unit} <span class="mute small">7-day average</span><span class="s">Last weigh-in ${r1(last.v)} ${s.unit}, ${esc(fmtD(last.date,{weekday:'short'}))}${last.t?' '+esc(hm(last.t)):''}</span>`:'Log your weight'}</span></button><button class="cell tapc" data-a="logWeight"><span class="t" style="color:var(--accent)">Log weight</span></button>`)};
 
 function notices(){
   let h='';
@@ -627,13 +627,8 @@ function recView(){
 }
 
 VIEWS.progress=()=>{
-  const s=settings(),W=arr('weights').sort((a,b)=>a.date.localeCompare(b.date)),u=s.unit;
-  const last=W[W.length-1],cut=ymd(addDays(pd(today()),-st.wtRange)),rng=W.filter(w=>w.date>=cut),first=rng[0];
-  const val=w=>conv(w.w,w.u||'lb',u),diff=last&&first?r1(val(last)-val(first)):0;
-  let h=`<h1 class="lt">Progress</h1><div style="height:10px"></div>`;
-  let wi=last?`<div class="row" style="align-items:baseline;gap:10px"><span class="big">${r1(val(last))}</span><span class="mute">${u}</span>${rng.length>1?`<span class="tag">${diff>0?'+':''}${diff} in ${st.wtRange>3000?'all time':st.wtRange+' days'}</span>`:''}</div>${s.goalWt?`<p class="small mute" style="margin-top:4px">Goal ${esc(s.goalWt)} ${u} · ${r1(Math.abs(val(last)-num(s.goalWt)))} to go</p>`:''}<div class="seg" style="margin:12px 0 0">${[[30,'30D'],[90,'90D'],[365,'1Y'],[5000,'All']].map(([d,n])=>`<button class="${st.wtRange===d?'on':''}" data-a="wtR" data-v="${d}">${n}</button>`).join('')}</div>${lineChart(rng.map(w=>({x:w.date,y:val(w)})),'Body weight')}`:`<p class="empty">Log your weight now and then to see a trend.</p>`;
-  h+=card('Body weight',wi,`<button class="btnt small" data-a="logWeight">Log</button>`);
-  if(W.length)h+=`<details style="margin:6px 4px 0"><summary class="small">All weight entries</summary><div class="grp">${W.slice().reverse().slice(0,80).map(w=>`<div class="cell"><span class="t">${esc(fmtD(w.date,{month:'short',day:'numeric',year:'numeric'}))}</span><span class="v">${r1(val(w))} ${u}</span><button class="ib" data-a="wtDel" data-v="${esc(w.id)}" aria-label="Delete">✕</button></div>`).join('')}</div></details>`;
+  const s=settings(),u=s.unit;let h=`<h1 class="lt">Progress</h1><div style="height:10px"></div>`;
+  h+=weightBlock();
   const days=[...Array(7)].map((_,i)=>ymd(addDays(pd(today()),i-6))),kc=days.map(d=>totals(foodsOn(d)).kcal),mx=Math.max(num(s.goals.kcal),...kc,1);
   const logged=kc.filter(Boolean),avg=logged.length?logged.reduce((a,b)=>a+b,0)/logged.length:0;
   h+=card('Calories, last 7 days',`<div class="bars"><div class="goal" style="bottom:${s.goals.kcal/mx*100}%"></div>${kc.map(k=>`<div class="${k?'':'z'}" style="height:${k/mx*100}%"></div>`).join('')}</div><div class="blbl">${days.map(d=>`<span>${esc(pd(d).toLocaleDateString(undefined,{weekday:'narrow'}))}</span>`).join('')}</div><p class="small mute" style="margin-top:8px">${logged.length?`Average ${en(avg)} ${enU()} on ${logged.length} logged day${logged.length===1?'':'s'}. Dashed line is your goal.`:'No food logged this week.'}</p>`);
@@ -652,7 +647,7 @@ const numRow=(label,key,val,suf)=>`<div class="cell"><label class="t" for="n_${k
 const togRow=(label,key,val,sub)=>`<div class="cell"><span class="t">${label}${sub?`<span class="s">${sub}</span>`:''}</span>${sw(`data-set="${key}"`,val,label)}</div>`;
 const navRow=(label,page,sub)=>`<button class="cell tapc" data-a="openPage" data-v="${page}"><span class="t">${label}${sub?`<span class="s">${sub}</span>`:''}</span><span class="chev">›</span></button>`;
 PAGES.settings={t:'Settings',v:()=>{const s=settings();return grp(null,navRow('Appearance','set/look',`${s.theme==='system'?'Automatic':s.theme==='dark'?'Dark':'Light'}, ${s.accent}`)+navRow('Tabs and Today screen','set/layout'))
-  +grp('Tracking',navRow('Food and nutrients','set/food',s.nuts.map(k=>NUT[k][0]).join(', '))+navRow('Workouts','set/workouts',`${s.unit}, ${s.dunit}, ${s.rest}s rest`)+navRow('Water','set/water',`${s.wgoal} ${WLBL[s.wunit]} a day`)+navRow('Checklist','set/checklist',`${S.habits.size} items`)+navRow('Kitchen','set/kitchen',s.locs.map(l=>l.name).join(', '))+navRow('Calendar and time','set/time'))
+  +grp('Tracking',navRow('Food and nutrients','set/food',s.nuts.map(k=>NUT[k][0]).join(', '))+navRow('Workouts','set/workouts',`${s.unit}, ${s.dunit}, ${s.rest}s rest`)+navRow('Body weight','set/weight',`${s.wLater==='adjust'?'Estimate':'Not estimating'} later weigh-ins`)+navRow('Water','set/water',`${s.wgoal} ${WLBL[s.wunit]} a day`)+navRow('Checklist','set/checklist',`${S.habits.size} items`)+navRow('Kitchen','set/kitchen',s.locs.map(l=>l.name).join(', '))+navRow('Calendar and time','set/time'))
   +grp('More',navRow('AI','set/ai',AIX.on()?'On: '+AIX.name():'Off. Tap to set up free AI')+navRow('Your data','set/data',mode==='db'?'Saved to your Claude account':'Saved on this device'))+`<p class="gf" style="text-align:center;margin-top:20px">Fit · version 2</p>`}};
 PAGES['set/look']={t:'Appearance',v:()=>{const s=settings();return grp('Theme',`<div class="pad" style="padding:10px 16px"><div class="seg" style="margin:0">${[['system','Automatic'],['light','Light'],['dark','Dark']].map(([v,n])=>`<button class="${s.theme===v?'on':''}" data-a="setV" data-v="theme|${v}">${n}</button>`).join('')}</div></div>`)
   +grp('Accent color',`<div class="row wrap pad" style="gap:14px">${Object.entries(ACC).map(([k,c])=>`<button class="swatch ${s.accent===k?'on':''}" style="background:light-dark(${c[0]},${c[1]})" data-a="setV" data-v="accent|${k}" aria-label="${k}" aria-pressed="${s.accent===k}"></button>`).join('')}</div>`,'Used for buttons and progress only. Everything else stays neutral.')
@@ -668,7 +663,8 @@ PAGES['set/workouts']={t:'Workouts',v:()=>{const s=settings();return grp('Units'
 PAGES['set/water']={t:'Water',v:()=>{const s=settings();return grp(null,selRow('Unit','wunit',[['oz','Ounces'],['cup','Cups'],['ml','Milliliters'],['l','Liters']],s.wunit)+numRow('Each tap adds','wserv',s.wserv,WLBL[s.wunit])+numRow('Daily goal','wgoal',s.wgoal,WLBL[s.wunit]))}};
 PAGES['set/checklist']={t:'Checklist',v:()=>{const H=arr('habits').sort((a,b)=>(a.order||0)-(b.order||0));return grp('Items',H.map(x=>`<button class="cell tapc" data-a="habit" data-v="${esc(x.id)}"><span class="t">${esc(x.name)}<span class="s">${esc([timeName(x.time),num(x.count)>1?x.count+' times a day':'',x.days?.length?x.days.map(d=>'SMTWTFS'[d]).join(''):'Every day',x.active===false?'Paused':''].filter(Boolean).join(' · '))}</span></span><span class="chev">›</span></button>`).join('')+`<button class="cell tapc" data-a="habit"><span class="t" style="color:var(--accent)">Add item</span></button>`)+grp('Times of day',listEditor('times','Add a time, e.g. With lunch'),'Items are grouped by these on the checklist.')}};
 PAGES['set/kitchen']={t:'Kitchen',v:()=>{const s=settings();return grp('Places',listEditor('locs','Add a place, e.g. Garage'))+grp(null,togRow('Add to grocery list when something runs out','autoList',s.autoList))}};
-PAGES['set/time']={t:'Calendar and time',v:()=>{const s=settings();return grp(null,selRow('Week starts on','weekStart',[[1,'Monday'],[0,'Sunday'],[6,'Saturday']],s.weekStart)+selRow('New day starts at','dayStart',[[0,'Midnight'],[1,'1 AM'],[2,'2 AM'],[3,'3 AM'],[4,'4 AM'],[5,'5 AM']],s.dayStart)+selRow('Clock','clock',[['auto','Phone setting'],['12','12-hour'],['24','24-hour']],s.clock),'If you eat late at night, a later day start keeps those meals on the right day.')+grp('Body weight',numRow('Goal weight','goalWt',s.goalWt,s.unit))}};
+PAGES['set/time']={t:'Calendar and time',v:()=>{const s=settings();return grp(null,selRow('Week starts on','weekStart',[[1,'Monday'],[0,'Sunday'],[6,'Saturday']],s.weekStart)+selRow('New day starts at','dayStart',[[0,'Midnight'],[1,'1 AM'],[2,'2 AM'],[3,'3 AM'],[4,'4 AM'],[5,'5 AM']],s.dayStart)+selRow('Clock','clock',[['auto','Phone setting'],['12','12-hour'],['24','24-hour']],s.clock),'If you eat late at night, a later day start keeps those meals on the right day.')}};
+PAGES['set/weight']={t:'Body weight',v:()=>{const s=settings();return grp(null,numRow('Goal weight','goalWt',s.goalWt,s.unit))+grp('Time of day',selRow('Morning ends at','wAmEnd',[[9,'9 AM'],[10,'10 AM'],[11,'11 AM'],[12,'Noon'],[14,'2 PM']],s.wAmEnd)+selRow('Later weigh-ins','wLater',[['adjust','Estimate morning weight'],['skip','Leave out of average'],['raw','Count as entered']],s.wLater),'Morning weigh-ins are the most consistent, so the 7-day average uses one per day, picking the morning one. On a day with only a later weigh-in, Fit can estimate your morning weight from your usual daily swing, leave that day out, or use it as entered. The chart always shows every weigh-in.')}};
 PAGES['set/ai']={t:'AI',v:()=>{const s=settings(),K=AIX.keyCfg()||{};let h='';
   if(AIX.claude)h+=grp(null,`<div class="pad small">Food lookup, recipe search and reading your notes use your own Claude account, included with your plan.${AIX.web?' Recipe search checks the web for real recipe pages.':''}</div>`);
   else{
@@ -697,7 +693,7 @@ A.openSettings=()=>openPage('settings');A.openPage=v=>openPage(v);
 A.back=()=>{if(st.page&&st.page!=='settings')openPage('settings');else go(st.tab)};
 A.go=v=>go(v);
 A.setV=v=>{const [k,val]=v.split('|');setS({[k]:val})};
-A.setOne=(k,v)=>{const s=settings();const NUMS=['rest','wpw','wserv','wgoal','weekStart','dayStart'];
+A.setOne=(k,v)=>{const s=settings();const NUMS=['rest','wpw','wserv','wgoal','weekStart','dayStart','wAmEnd'];
   if(k.startsWith('goals.')){setS({goals:{...s.goals,[k.slice(6)]:num(v)}});return}
   setS({[k]:typeof v==='boolean'?v:NUMS.includes(k)?num(v):k==='goalWt'?String(v).trim():v})};
 A.nutTog=k=>{const s=settings();let n=s.nuts.includes(k)?s.nuts.filter(x=>x!==k):[...s.nuts,k];n=Object.keys(NUT).filter(x=>n.includes(x));setS({nuts:n})};
@@ -735,11 +731,72 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'&&st.sheet)closeSheet
 {let y0=null;const g=$('#sheet');g.addEventListener('touchstart',e=>{if(e.target.closest('.sb')&&$('#shB').scrollTop>0)return;y0=e.touches[0].clientY},{passive:true});g.addEventListener('touchend',e=>{if(y0!=null&&e.changedTouches[0].clientY-y0>120&&!e.target.closest('input,textarea,select'))closeSheet();y0=null},{passive:true})}
 
 /* weight */
-A.logWeight=()=>{const s=settings(),last=arr('weights').sort((a,b)=>b.date.localeCompare(a.date))[0];
-  openSheet('Log weight',()=>`<form data-form="saveWeight"><label class="f" for="wtV">Weight (${s.unit})</label><input id="wtV" inputmode="decimal" value="${last?r1(conv(last.w,last.u||'lb',s.unit)):''}" required><label class="f" for="wtD">Date</label><input id="wtD" type="date" value="${today()}" max="${today()}"><button class="btnp" style="margin-top:18px">Save</button></form>`,()=>{const i=$('#wtV');i.focus();i.select?.()})};
-A.saveWeight=()=>{const w=num($('#wtV').value);if(!w)return toast('Enter a weight first.');const d=$('#wtD').value||today(),u=settings().unit;
-  if(arr('weights').length){const l=arr('weights').sort((a,b)=>b.date.localeCompare(a.date))[0],lv=conv(l.w,l.u||'lb',u);if(Math.abs(w-lv)>lv*.15&&!$('#wtV').dataset.ok){$('#wtV').dataset.ok=1;return toast(`That\u2019s quite different from your last ${r1(lv)} ${u}. Tap Save again if it\u2019s right.`)}}
-  const ex=arr('weights').find(x=>x.date===d);put('weights',{id:ex?.id,date:d,w,u});closeSheet();toast('Weight saved.')};
+A.logWeight=id=>{const s=settings(),W=arr('weights'),e=id&&typeof id==='string'?S.weights.get(id):null,last=W.sort((a,b)=>(b.date+(b.t||'')).localeCompare(a.date+(a.t||'')))[0];
+  st.wtEdit=e?.id||null;const t=e?.t||nowHM(),isAm=tt=>!tt||+tt.split(':')[0]<num(s.wAmEnd);
+  openSheet(e?'Edit weigh-in':'Log weight',()=>`<form data-form="saveWeight"><label class="f" for="wtV">Weight (${s.unit})</label><input id="wtV" inputmode="decimal" value="${e?r1(conv(e.w,e.u||'lb',s.unit)):last?r1(conv(last.w,last.u||'lb',s.unit)):''}" required>
+  <div class="g2"><div><label class="f" for="wtD">Date</label><input id="wtD" type="date" value="${esc(e?.date||today())}" max="${today()}"></div><div><label class="f" for="wtT">Time</label><input id="wtT" type="time" value="${esc(t)}" data-ch="wtTime"></div></div>
+  <p class="gf" id="wtHint" style="margin:8px 4px 0">${isAm(t)?'Counts as a morning weigh-in.':esc(laterNote())}</p>
+  <button class="btnp" style="margin-top:18px">Save</button>${e?'<button type="button" class="btnt red" style="width:100%;justify-content:center;margin-top:6px" data-a="wtDelSheet">Delete</button>':''}
+  <p class="gf" style="margin:14px 4px 0">For the most consistent numbers, weigh yourself in the morning after using the bathroom and before eating or drinking.</p></form>`,()=>{if(!e){const i=$('#wtV');i.focus();i.select?.()}})};
+function laterNote(){const s=settings();return s.wLater==='adjust'?'Later in the day. Your trend uses an estimated morning weight for this day.':s.wLater==='skip'?'Later in the day. It\u2019s saved but left out of your trend.':'Later in the day. It counts in your trend as entered.'}
+A.wtTime=v=>{const h=$('#wtHint');if(h)h.textContent=(+String(v).split(':')[0]<num(settings().wAmEnd))?'Counts as a morning weigh-in.':laterNote()};
+A.saveWeight=()=>{const w=num($('#wtV').value);if(!w)return toast('Enter a weight first.');const d=$('#wtD').value||today(),t=$('#wtT').value||nowHM(),u=settings().unit;
+  const others=arr('weights').filter(x=>x.id!==st.wtEdit).sort((a,b)=>(b.date+(b.t||'')).localeCompare(a.date+(a.t||'')));
+  if(others.length){const lv=conv(others[0].w,others[0].u||'lb',u);if(Math.abs(w-lv)>lv*.15&&!$('#wtV').dataset.ok){$('#wtV').dataset.ok=1;return toast(`That\u2019s quite different from your last ${r1(lv)} ${u}. Tap Save again if it\u2019s right.`)}}
+  put('weights',{id:st.wtEdit||undefined,date:d,t,w,u,ts:st.wtEdit?S.weights.get(st.wtEdit)?.ts:Date.now()});closeSheet();toast('Weight saved.')};
+A.wtDelSheet=()=>{const id=st.wtEdit;closeSheet();if(id)del('weights',id)};
+A.wtEditOpen=id=>A.logWeight(id);
+/* weight trend: one value per day, morning readings preferred, 7-day rolling average */
+function weightSeries(){
+  const s=settings(),u=s.unit,amEnd=num(s.wAmEnd)||11,mode=s.wLater||'adjust';
+  const raw=arr('weights').map(x=>({id:x.id,date:x.date,t:x.t||'',v:conv(x.w,x.u||'lb',u)})).sort((a,b)=>(a.date+a.t).localeCompare(b.date+b.t));
+  raw.forEach(r=>{r.am=!r.t||+r.t.split(':')[0]<amEnd});
+  const byDay={};for(const r of raw)(byDay[r.date]||(byDay[r.date]=[])).push(r);
+  // personal morning-to-later offset from days with both
+  const diffs=[];for(const L of Object.values(byDay)){const a=L.find(r=>r.am),b=[...L].reverse().find(r=>!r.am);if(a&&b)diffs.push(b.v-a.v)}
+  diffs.sort((a,b)=>a-b);const learned=diffs.length>=3?diffs[Math.floor(diffs.length/2)]:null;
+  const lastV=raw.length?raw[raw.length-1].v:0;const off=learned!=null?Math.max(0,learned):(u==='kg'?0.5:1.2)*(lastV?lastV/(u==='kg'?80:180):1);
+  const daily=[];for(const [d,L] of Object.entries(byDay).sort()){const a=L.find(r=>r.am);if(a){daily.push({x:d,y:a.v,adj:false});continue}
+    if(mode==='skip')continue;const b=L[0];daily.push({x:d,y:mode==='adjust'?b.v-off:b.v,adj:mode==='adjust'})}
+  const trend=daily.map(p=>{const lo=ymd(addDays(pd(p.x),-6));const w=daily.filter(q=>q.x>=lo&&q.x<=p.x);return {x:p.x,y:w.reduce((a,q)=>a+q.y,0)/w.length,n:w.length}});
+  return {raw,daily,trend,off,learned:learned!=null,nLearn:diffs.length};
+}
+function weightChart(W,cut){
+  const raw=W.raw.filter(r=>r.date>=cut),tr=W.trend.filter(p=>p.x>=cut),daily=W.daily.filter(p=>p.x>=cut);
+  if(raw.length<2)return `<p class="mute small" style="margin-top:12px">Log a few weigh-ins to see your chart and 7-day average.</p>`;
+  const Wd=340,H=190,L=36,R=8,T=10,B=24,xt=r=>pd(r.date||r.x).getTime()+(r.t?(+r.t.split(':')[0]*60+ +r.t.split(':')[1])*6e4:8*36e5);
+  const xs=raw.map(xt),ys=raw.map(r=>r.v).concat(tr.map(p=>p.y),daily.map(p=>p.y)),g=num(settings().goalWt);
+  let x0=Math.min(...xs),x1=Math.max(...xs);if(x1-x0<864e5)x1=x0+864e5;let y0=Math.min(...ys),y1=Math.max(...ys);if(g&&g>y0-(y1-y0)*.5&&g<y1+(y1-y0)*.5){y0=Math.min(y0,g);y1=Math.max(y1,g)}const pad=(y1-y0)*.12||1;y0-=pad;y1+=pad;
+  const X=t=>L+(t-x0)/(x1-x0)*(Wd-L-R),Y=v=>T+(1-(v-y0)/(y1-y0))*(H-T-B);
+  const step=(y1-y0)/3,ticks=[0,1,2,3].map(i=>y0+step*i);
+  const f=t=>new Date(t).toLocaleDateString(undefined,{month:'short',day:'numeric'});
+  const tline=tr.map((p,i)=>(i?'L':'M')+X(pd(p.x).getTime()+12*36e5).toFixed(1)+' '+Y(p.y).toFixed(1)).join(' ');
+  const big=raw.length<=60;
+  return `<svg class="chart" viewBox="0 0 ${Wd} ${H}" role="img" aria-label="Body weight readings with 7-day average">
+  ${ticks.map(v=>`<line x1="${L}" x2="${Wd-R}" y1="${Y(v)}" y2="${Y(v)}" stroke="currentColor" stroke-opacity=".1"/><text x="${L-5}" y="${Y(v)+3}" text-anchor="end">${r1(v)}</text>`).join('')}
+  ${g?`<line x1="${L}" x2="${Wd-R}" y1="${Y(g)}" y2="${Y(g)}" stroke="var(--green)" stroke-dasharray="4 4" stroke-width="1.2"/><text x="${Wd-R}" y="${Y(g)-4}" text-anchor="end" style="fill:var(--green)">goal</text>`:''}
+  ${raw.map(r=>`<circle cx="${X(xt(r)).toFixed(1)}" cy="${Y(r.v).toFixed(1)}" r="${big?3.2:2.2}" ${r.am?'fill="currentColor" fill-opacity=".35"':'fill="none" stroke="currentColor" stroke-opacity=".5" stroke-width="1.2"'}/>`).join('')}
+  <path d="${tline}" fill="none" stroke="var(--accent)" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/>
+  <text x="${L}" y="${H-6}">${esc(f(x0))}</text><text x="${Wd-R}" y="${H-6}" text-anchor="end">${esc(f(x1))}</text></svg>
+  <div class="row wrap small mute" style="gap:14px;margin-top:6px"><span class="row" style="gap:6px"><svg width="18" height="6"><line x1="0" y1="3" x2="18" y2="3" stroke="var(--accent)" stroke-width="3" stroke-linecap="round"/></svg>7-day average</span><span class="row" style="gap:6px"><svg width="8" height="8"><circle cx="4" cy="4" r="3.2" fill="currentColor" fill-opacity=".35"/></svg>Morning</span><span class="row" style="gap:6px"><svg width="8" height="8"><circle cx="4" cy="4" r="3" fill="none" stroke="currentColor" stroke-opacity=".6"/></svg>Later in the day</span></div>`;
+}
+function weightBlock(){
+  const s=settings(),u=s.unit,W=weightSeries(),cut=ymd(addDays(pd(today()),-st.wtRange)),tr=W.trend,now=tr[tr.length-1];
+  if(!W.raw.length)return card('Body weight','<p class="empty">Log your weight to see a chart and a 7-day average.</p>',`<button class="btnt small" data-a="logWeight">Log</button>`);
+  const inR=tr.filter(p=>p.x>=cut),first=inR[0],chg=now&&first&&inR.length>1?now.y-first.y:null;
+  const wk=now?tr.filter(p=>p.x<=ymd(addDays(pd(now.x),-7))).pop():null,wkChg=now&&wk?now.y-wk.y:null;
+  const last=W.raw[W.raw.length-1];
+  let h=`<div class="g2"><div><div class="mute small">7-day average</div><div class="row" style="align-items:baseline;gap:6px"><span class="big">${now?r1(now.y):'–'}</span><span class="mute">${u}</span></div>${wkChg!=null?`<div class="small mute">${wkChg>0?'+':''}${r1(wkChg)} ${u} vs a week ago</div>`:''}</div>
+  <div><div class="mute small">Last weigh-in</div><div class="row" style="align-items:baseline;gap:6px"><span class="big" style="font-size:1.5rem">${r1(last.v)}</span><span class="mute">${u}</span></div><div class="small mute">${esc(fmtD(last.date,{weekday:'short',month:'short',day:'numeric'}))}${last.t?', '+esc(hm(last.t)):''}${last.am?'':' (later)'}</div></div></div>
+  ${s.goalWt&&now?`<p class="small mute" style="margin-top:8px">Goal ${esc(s.goalWt)} ${u} · ${r1(Math.abs(now.y-num(s.goalWt)))} ${u} to go${chg!=null?` · ${chg>0?'+':''}${r1(chg)} ${u} over this range`:''}</p>`:chg!=null?`<p class="small mute" style="margin-top:8px">${chg>0?'+':''}${r1(chg)} ${u} over this range</p>`:''}
+  <div class="seg" style="margin:12px 0 0">${[[14,'2W'],[30,'1M'],[90,'3M'],[365,'1Y'],[5000,'All']].map(([d,n])=>`<button class="${st.wtRange===d?'on':''}" data-a="wtR" data-v="${d}">${n}</button>`).join('')}</div>${weightChart(W,cut)}`;
+  const lat=W.raw.filter(r=>!r.am).length;
+  if(lat&&s.wLater==='adjust')h+=`<p class="gf" style="margin:8px 0 0">On days with only a later weigh-in, the average uses about ${r1(W.off)} ${u} less, ${W.learned?`learned from ${W.nLearn} days you weighed both morning and later`:'a typical daily swing until Fit learns yours from days you weigh in both morning and later'}. Change this in Settings, then Body weight.</p>`;
+  let out=card('Body weight',h,`<button class="btnt small" data-a="logWeight">Log</button>`);
+  const rows=W.raw.slice().reverse().slice(0,120);
+  out+=`<details style="margin:6px 4px 0"><summary class="small">All weigh-ins (${W.raw.length})</summary><div class="grp">${rows.map(r=>`<button class="cell tapc" data-a="wtEditOpen" data-v="${esc(r.id)}"><span class="t">${esc(fmtD(r.date,{weekday:'short',month:'short',day:'numeric',year:'numeric'}))}<span class="s">${r.t?esc(hm(r.t)):'No time'} · ${r.am?'Morning':'Later in the day'}</span></span><span class="v">${r1(r.v)} ${u}</span><span class="chev">›</span></button>`).join('')}</div></details>`;
+  return out;
+}
 A.wtR=v=>{st.wtRange=+v;render()};A.wtDel=id=>del('weights',id);
 
 /* habits */
