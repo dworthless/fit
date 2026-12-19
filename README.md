@@ -59,6 +59,15 @@ Your key is saved only on your phone and is sent only to Google with your AI req
 2. In the app, open **Train**, then **Import from iPhone Notes**, and paste. You can paste several notes, or add screenshots.
 3. Check the workouts it found, untick anything wrong, and tap **Save**.
 
+### Bring in your weight from Apple Health
+
+1. Open the **Health** app, tap your picture (top right), then **Export All Health Data**, then **Export**. It can take a few minutes.
+2. In the share sheet, tap **Save to Files** and save **export.zip**.
+3. In Fit, open **Progress**, tap **Import** next to Body weight, then **Choose export file** and pick export.zip. If it won't open, tap the zip in Files to unzip it and pick **export.xml** instead.
+4. Check the preview, optionally pick a start date, and tap **Import**. Weigh-ins already in Fit are skipped, and each one keeps its time.
+
+The file is read on your phone and nothing is uploaded. You can also paste weigh-ins as text, one per line.
+
 ### Keep a backup
 
 Everything lives in your phone's browser, so clearing Safari's website data, or deleting the home screen app, erases it. The app reminds you every two weeks. Open Settings, then **Your data**, and tap **Copy backup** (paste it into a note) or **Save backup file**. To bring it back, paste it or choose the file on the same screen and tap **Restore**. You can also copy your workouts or food log as a spreadsheet.

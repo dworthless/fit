@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Fit">
@@ -216,6 +216,7 @@ const nowHM=()=>{const d=new Date();return String(d.getHours()).padStart(2,'0')+
 const ls={get(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v));return true}catch{return false}},del(k){try{localStorage.removeItem(k)}catch{}}};
 const norm=s=>String(s||'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
 const CHECK='<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5 9-10"/></svg>';
+const touchUI=()=>matchMedia('(pointer: coarse)').matches;
 const isStandalone=()=>matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
 const ON_CLAUDE=!!window.claude;
 
@@ -236,6 +237,10 @@ async function put(col,obj,quiet){
   else saveLocal();
   return obj;
 }
+async function putMany(col,objs,onProg){objs=objs.map(o=>({...o,id:o.id||uid()}));for(const o of objs)S[col].set(o.id,o);schedRender();
+  if(mode!=='db'){saveLocal();return objs}
+  let done=0;const q=objs.slice(),work=async()=>{while(q.length){const o=q.shift();try{await base.collection(col).doc(o.id).set(clean(o))}catch(e){if(e?.code==='quota_exceeded'){q.length=0;toast('Storage is full, so some entries didn\u2019t save.')}}done++;if(done%50===0)onProg?.(done)}};
+  await Promise.all([work(),work(),work(),work()]);return objs}
 async function del(col,id,undo=true){
   const old=S[col].get(id);S[col].delete(id);schedRender();
   if(mode==='db'){try{await enqueue(col+'/'+id,()=>base.collection(col).doc(id).delete())}catch{toast('That didn\u2019t delete. Try again.');return}}
@@ -423,9 +428,12 @@ document.addEventListener('change',e=>{const t=e.target,d=t.dataset;
   if(d.ord!=null)A.ordTog(d.ord,t.checked);
   if(d.ch)A[d.ch]?.(t.value,t)});
 
-/* iOS home-screen keyboard bug: viewport can stay shrunk after the keyboard closes */
-let maxH=innerHeight;addEventListener('resize',()=>{maxH=Math.max(maxH,innerHeight)});
-document.addEventListener('focusout',e=>{if(!isStandalone()||!/INPUT|TEXTAREA|SELECT/.test(e.target.tagName))return;setTimeout(()=>{const a=document.activeElement;if(a&&/INPUT|TEXTAREA|SELECT/.test(a.tagName))return;if(innerHeight<maxH-4){const y=scrollY;document.body.style.display='none';void document.body.offsetHeight;document.body.style.display='';scrollTo(0,y)}},150)});
+/* Keyboard: keep the open sheet above the iPhone keyboard (the layout doesn't shrink for it) */
+function fitSheet(){const vv=window.visualViewport,g=$('#sheet');if(!vv||!g)return;const kb=Math.max(0,innerHeight-(vv.offsetTop+vv.height));
+  if(kb>80&&g.classList.contains('on')){g.style.bottom=kb+'px';g.style.height=Math.max(220,vv.height-8)+'px';g.style.borderRadius='12px';kbUp=true;const a=document.activeElement;if(a&&g.contains(a)&&/INPUT|TEXTAREA|SELECT/.test(a.tagName))setTimeout(()=>a.scrollIntoView({block:'center'}),60)}
+  else{g.style.bottom='';g.style.height='';g.style.borderRadius='';kbUp=false}}
+let kbUp=false;if(window.visualViewport){visualViewport.addEventListener('resize',fitSheet);visualViewport.addEventListener('scroll',fitSheet)}
+document.addEventListener('focusin',e=>{if($('#sheet').contains(e.target))setTimeout(fitSheet,350)});
 
 /* ================= domain helpers ================= */
 const dayDoc=d=>S.days.get(d)||{id:d,date:d,checks:{}};
@@ -666,7 +674,7 @@ PAGES['set/water']={t:'Water',v:()=>{const s=settings();return grp(null,selRow('
 PAGES['set/checklist']={t:'Checklist',v:()=>{const H=arr('habits').sort((a,b)=>(a.order||0)-(b.order||0));return grp('Items',H.map(x=>`<button class="cell tapc" data-a="habit" data-v="${esc(x.id)}"><span class="t">${esc(x.name)}<span class="s">${esc([timeName(x.time),num(x.count)>1?x.count+' times a day':'',x.days?.length?x.days.map(d=>'SMTWTFS'[d]).join(''):'Every day',x.active===false?'Paused':''].filter(Boolean).join(' · '))}</span></span><span class="chev">›</span></button>`).join('')+`<button class="cell tapc" data-a="habit"><span class="t" style="color:var(--accent)">Add item</span></button>`)+grp('Times of day',listEditor('times','Add a time, e.g. With lunch'),'Items are grouped by these on the checklist.')}};
 PAGES['set/kitchen']={t:'Kitchen',v:()=>{const s=settings();return grp('Places',listEditor('locs','Add a place, e.g. Garage'))+grp(null,togRow('Add to grocery list when something runs out','autoList',s.autoList))}};
 PAGES['set/time']={t:'Calendar and time',v:()=>{const s=settings();return grp(null,selRow('Week starts on','weekStart',[[1,'Monday'],[0,'Sunday'],[6,'Saturday']],s.weekStart)+selRow('New day starts at','dayStart',[[0,'Midnight'],[1,'1 AM'],[2,'2 AM'],[3,'3 AM'],[4,'4 AM'],[5,'5 AM']],s.dayStart)+selRow('Clock','clock',[['auto','Phone setting'],['12','12-hour'],['24','24-hour']],s.clock),'If you eat late at night, a later day start keeps those meals on the right day.')}};
-PAGES['set/weight']={t:'Body weight',v:()=>{const s=settings();return grp(null,numRow('Goal weight','goalWt',s.goalWt,s.unit))+grp('Time of day',selRow('Morning ends at','wAmEnd',[[9,'9 AM'],[10,'10 AM'],[11,'11 AM'],[12,'Noon'],[14,'2 PM']],s.wAmEnd)+selRow('Later weigh-ins','wLater',[['adjust','Estimate morning weight'],['skip','Leave out of average'],['raw','Count as entered']],s.wLater),'Morning weigh-ins are the most consistent, so the 7-day average uses one per day, picking the morning one. On a day with only a later weigh-in, Fit can estimate your morning weight from your usual daily swing, leave that day out, or use it as entered. The chart always shows every weigh-in.')}};
+PAGES['set/weight']={t:'Body weight',v:()=>{const s=settings();return grp(null,numRow('Goal weight','goalWt',s.goalWt,s.unit)+'<button class="cell tapc" data-a="hkOpen"><span class="t" style="color:var(--accent)">Import from Apple Health</span><span class="chev">›</span></button>')+grp('Time of day',selRow('Morning ends at','wAmEnd',[[9,'9 AM'],[10,'10 AM'],[11,'11 AM'],[12,'Noon'],[14,'2 PM']],s.wAmEnd)+selRow('Later weigh-ins','wLater',[['adjust','Estimate morning weight'],['skip','Leave out of average'],['raw','Count as entered']],s.wLater),'Morning weigh-ins are the most consistent, so the 7-day average uses one per day, picking the morning one. On a day with only a later weigh-in, Fit can estimate your morning weight from your usual daily swing, leave that day out, or use it as entered. The chart always shows every weigh-in.')}};
 PAGES['set/ai']={t:'AI',v:()=>{const s=settings(),K=AIX.keyCfg()||{};let h='';
   if(AIX.claude)h+=grp(null,`<div class="pad small">Food lookup, recipe search and reading your notes use your own Claude account, included with your plan.${AIX.web?' Recipe search checks the web for real recipe pages.':''}</div>`);
   else{
@@ -724,13 +732,14 @@ A.wipe=(v,b)=>{if(!b.dataset.sure){b.dataset.sure='1';b.querySelector('.t').text
   (async()=>{for(const c of COLS)for(const id of [...S[c].keys()])await del(c,id,false);ls.del('fit.draft');st.draft=null;toast('Everything was erased.');go('today')})()};
 
 /* ================= sheets ================= */
-function openSheet(title,body,onRender,left){st.sheet={title,body,onRender};$('#shT').textContent=title;$('#shL').innerHTML=left||'';$('#shB').innerHTML=body();$('#shB').scrollTop=0;$('#scrim').classList.add('on');$('#sheet').classList.add('on');document.documentElement.style.overflow='hidden';onRender?.()}
+function openSheet(title,body,onRender,left){st.sheet={title,body,onRender};st.sheetDirty=false;$('#shT').textContent=title;$('#shL').innerHTML=left||'';$('#shB').innerHTML=body();$('#shB').scrollTop=0;$('#scrim').classList.add('on');$('#sheet').classList.add('on');document.documentElement.style.overflow='hidden';onRender?.()}
 function rerenderSheet(keep=true){if(!st.sheet)return;const b=$('#shB'),y=b.scrollTop;b.innerHTML=st.sheet.body();if(keep)b.scrollTop=y;st.sheet.onRender?.()}
-function closeSheet(){if(st.sheet?.onClose)st.sheet.onClose();st.sheet=null;$('#scrim').classList.remove('on');$('#sheet').classList.remove('on');document.documentElement.style.overflow='';setTimeout(()=>{if(!st.sheet)$('#shB').innerHTML=''},300);schedRender()}
-A.closeSheet=()=>closeSheet();
-$('#scrim').addEventListener('click',()=>closeSheet());
+function closeSheet(){if(st.sheet?.onClose)st.sheet.onClose();st.sheet=null;st.sheetDirty=false;const g=$('#sheet');g.style.bottom='';g.style.height='';$('#scrim').classList.remove('on');$('#sheet').classList.remove('on');document.documentElement.style.overflow='';setTimeout(()=>{if(!st.sheet)$('#shB').innerHTML=''},300);schedRender()}
+A.closeSheet=()=>{const f=$('#shB form[data-form]');if(st.sheetDirty&&f){const a=document.activeElement;if(a&&a.blur)a.blur();A[f.dataset.form]?.(f);return}closeSheet()};
+$('#scrim').addEventListener('click',()=>{if(kbUp||st.sheetDirty){const a=document.activeElement;if(kbUp&&a&&a.blur)a.blur();return}closeSheet()});
+$('#shB').addEventListener('input',()=>{st.sheetDirty=true});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&st.sheet)closeSheet()});
-{let y0=null;const g=$('#sheet');g.addEventListener('touchstart',e=>{if(e.target.closest('.sb')&&$('#shB').scrollTop>0)return;y0=e.touches[0].clientY},{passive:true});g.addEventListener('touchend',e=>{if(y0!=null&&e.changedTouches[0].clientY-y0>120&&!e.target.closest('input,textarea,select'))closeSheet();y0=null},{passive:true})}
+{let y0=null;const g=$('#sheet');g.addEventListener('touchstart',e=>{if(e.target.closest('.sb')&&$('#shB').scrollTop>0)return;y0=e.touches[0].clientY},{passive:true});g.addEventListener('touchend',e=>{if(y0!=null&&!kbUp&&!st.sheetDirty&&e.changedTouches[0].clientY-y0>120&&!e.target.closest('input,textarea,select,.sb'))closeSheet();y0=null},{passive:true})}
 
 /* weight */
 A.logWeight=id=>{const s=settings(),W=arr('weights'),e=id&&typeof id==='string'?S.weights.get(id):null,last=W.sort((a,b)=>(b.date+(b.t||'')).localeCompare(a.date+(a.t||'')))[0];
@@ -739,7 +748,7 @@ A.logWeight=id=>{const s=settings(),W=arr('weights'),e=id&&typeof id==='string'?
   <div class="g2"><div><label class="f" for="wtD">Date</label><input id="wtD" type="date" value="${esc(e?.date||today())}" max="${today()}"></div><div><label class="f" for="wtT">Time</label><input id="wtT" type="time" value="${esc(t)}" data-ch="wtTime"></div></div>
   <p class="gf" id="wtHint" style="margin:8px 4px 0">${isAm(t)?'Counts as a morning weigh-in.':esc(laterNote())}</p>
   <button class="btnp" style="margin-top:18px">Save</button>${e?'<button type="button" class="btnt red" style="width:100%;justify-content:center;margin-top:6px" data-a="wtDelSheet">Delete</button>':''}
-  <p class="gf" style="margin:14px 4px 0">For the most consistent numbers, weigh yourself in the morning after using the bathroom and before eating or drinking.</p></form>`,()=>{if(!e){const i=$('#wtV');i.focus();i.select?.()}})};
+  <p class="gf" style="margin:14px 4px 0">For the most consistent numbers, weigh yourself in the morning after using the bathroom and before eating or drinking.</p></form>`,()=>{if(!e&&!touchUI()){const i=$('#wtV');i.focus();i.select?.()}})};
 function laterNote(){const s=settings();return s.wLater==='adjust'?'Later in the day. Your trend uses an estimated morning weight for this day.':s.wLater==='skip'?'Later in the day. It\u2019s saved but left out of your trend.':'Later in the day. It counts in your trend as entered.'}
 A.wtTime=v=>{const h=$('#wtHint');if(h)h.textContent=(+String(v).split(':')[0]<num(settings().wAmEnd))?'Counts as a morning weigh-in.':laterNote()};
 A.saveWeight=()=>{const w=num($('#wtV').value);if(!w)return toast('Enter a weight first.');const d=$('#wtD').value||today(),t=$('#wtT').value||nowHM(),u=settings().unit;
@@ -748,6 +757,84 @@ A.saveWeight=()=>{const w=num($('#wtV').value);if(!w)return toast('Enter a weigh
   put('weights',{id:st.wtEdit||undefined,date:d,t,w,u,ts:st.wtEdit?S.weights.get(st.wtEdit)?.ts:Date.now()});closeSheet();toast('Weight saved.')};
 A.wtDelSheet=()=>{const id=st.wtEdit;closeSheet();if(id)del('weights',id)};
 A.wtEditOpen=id=>A.logWeight(id);
+/* ===== Apple Health weight import (read on the phone; nothing is uploaded) ===== */
+let hkCtl=null;
+A.hkOpen=()=>{st.hk={stage:'in'};openSheet('Import weight',hkBody,hkBind)};
+function hkBody(){const H=st.hk,u=settings().unit;
+  if(H.stage==='busy')return `<div class="empty" style="padding-top:36px"><span class="spin"></span><p style="margin-top:12px;font-weight:600;color:var(--ink)">${esc(H.msg||'Reading…')}</p><p class="small" style="margin-top:6px">${H.pct!=null?H.pct+'% · ':''}${H.found||0} weigh-ins found</p></div><button class="btns" style="display:flex;margin:0 auto" data-a="hkStop">Stop</button>`;
+  if(H.stage==='review'){const nw=H.rows.filter(r=>!r.dupe),since=H.since||'';const use=nw.filter(r=>!since||r.date>=since);
+    return `<p class="small" style="margin:4px 4px 12px"><b>${H.rows.length} weigh-ins found</b>, ${esc(fmtD(H.rows[0].date,{month:'short',day:'numeric',year:'numeric'}))} to ${esc(fmtD(H.rows[H.rows.length-1].date,{month:'short',day:'numeric',year:'numeric'}))}. ${H.rows.length-nw.length===1?'1 is already in Fit and will be skipped.':H.rows.length-nw.length?`${H.rows.length-nw.length} are already in Fit and will be skipped.`:''}</p>
+    <div class="grp"><div class="cell"><label class="t" for="hkSince">Only import from</label><input class="bare" type="date" id="hkSince" value="${esc(since)}" style="width:auto;color:var(--ink2);text-align:right" data-ch="hkSince"></div></div>
+    <div class="gh"><span>Most recent</span></div><div class="grp">${use.slice(-8).reverse().map(r=>`<div class="cell"><span class="t">${esc(fmtD(r.date,{weekday:'short',month:'short',day:'numeric',year:'numeric'}))}<span class="s">${r.t?esc(hm(r.t)):'No time'}${r.src?' · '+esc(r.src):''}</span></span><span class="v">${r1(conv(r.w,r.u,u))} ${u}</span></div>`).join('')||'<p class="empty">Nothing new in that range.</p>'}</div>
+    <div style="position:sticky;bottom:0;padding-top:12px;background:linear-gradient(transparent,var(--bg) 30%)"><button class="btnp" data-a="hkSave" ${use.length?'':'disabled'}>Import ${use.length} weigh-ins</button></div><button class="btnt" style="width:100%;justify-content:center" data-a="hkOpen">Start over</button>`}
+  return `${H.err?`<div class="note"><span class="grow small red">${esc(H.err)}</span></div>`:''}<div class="gh" style="margin-top:4px"><b>From the Health app</b></div><div class="grp pad small" style="line-height:1.5"><ol style="padding-left:20px;margin:0">
+  <li>Open <b>Health</b>, tap your picture at the top right, then <b>Export All Health Data</b>, then <b>Export</b>. It can take a few minutes.</li>
+  <li>When the share sheet opens, tap <b>Save to Files</b> and save <b>export.zip</b>, for example in On My iPhone.</li>
+  <li>Come back here, tap <b>Choose export file</b>, and pick export.zip. If it won\u2019t open, tap the zip in Files to unzip it, then pick <b>export.xml</b> from the apple_health_export folder.</li></ol>
+  <label class="btnp" style="margin-top:14px">Choose export file<input type="file" id="hkFile" accept=".zip,.xml,application/zip,text/xml,application/xml" hidden></label></div>
+  <div class="gf">The file is read on this phone and nothing is uploaded. A big export can take a minute. You\u2019ll see a preview before anything is saved.</div>
+  <div class="gh"><b>Or paste weigh-ins</b></div><div class="grp pad"><textarea id="hkText" placeholder="One per line, e.g. 2024-03-02 7:15 AM 182.4 lb" style="min-height:90px"></textarea><button class="btns solid" style="margin-top:10px" data-a="hkPaste">Read pasted weigh-ins</button></div>
+  <div class="gf">Works with rows copied from a spreadsheet or another app. Lines without a unit use ${esc(u)}.</div>`}
+function hkBind(){const f=$('#hkFile');if(f)f.onchange=()=>{const x=f.files?.[0];if(x)hkRead(x)}}
+A.hkStop=()=>{hkCtl&&(hkCtl.stop=true)};
+A.hkSince=v=>{st.hk.since=v;rerenderSheet()};
+function hkShow(rows,extra){
+  const u=settings().unit,have=arr('weights').map(x=>({k:x.date+'|'+(x.t||''),v:conv(x.w,x.u||'lb',u),date:x.date}));
+  const seen=new Set(),out=[];rows.sort((a,b)=>(a.date+a.t).localeCompare(b.date+b.t));
+  for(const r of rows){const k=r.date+'|'+r.t+'|'+r1(conv(r.w,r.u,u));if(seen.has(k))continue;seen.add(k);const v=conv(r.w,r.u,u);
+    r.dupe=have.some(h=>h.date===r.date&&(h.k===r.date+'|'+r.t||!h.k.split('|')[1]||!r.t)&&Math.abs(h.v-v)<.15);out.push(r)}
+  if(!out.length){st.hk={stage:'in',err:extra||'No body weight entries were found in that.'};return rerenderSheet()}
+  st.hk={stage:'review',rows:out,since:''};rerenderSheet(false)}
+const HKU={lb:1,kg:1,st:1,g:1};
+function hkRec(tag,out){const a=n=>{const m=tag.match(new RegExp('\\b'+n+'="([^"]*)"'));return m?m[1]:''};
+  let v=num(a('value')),u=(a('unit')||'lb').toLowerCase();if(!v||!HKU[u])return;if(u==='st'){v*=14;u='lb'}if(u==='g'){v/=1000;u='kg'}
+  const sd=a('startDate')||a('creationDate'),m=sd.match(/^(\d{4}-\d{2}-\d{2})[ T](\d{2}):(\d{2})/);if(!m)return;
+  out.push({date:m[1],t:m[2]+':'+m[3],w:Math.round(v*100)/100,u,src:a('sourceName').replace(/&amp;/g,'&').slice(0,40)})}
+function hkScan(text,out){const re=/<Record\b[^>]*?HKQuantityTypeIdentifierBodyMass"[^>]*>/g;let m;while((m=re.exec(text)))hkRec(m[0],out)}
+async function hkStreamText(byteStream,total,ctl){
+  const out=[],dec=new TextDecoder();let carry='',got=0;const rd=byteStream.getReader();
+  for(;;){if(ctl.stop){try{rd.cancel()}catch{}throw {stop:1}}const {value,done}=await rd.read();if(done)break;got+=value.length;
+    let t=carry+dec.decode(value,{stream:true});const cut=t.lastIndexOf('<');carry=cut>=0?t.slice(cut):'';t=cut>=0?t.slice(0,cut):t;if(carry.length>20000)carry='';hkScan(t,out);
+    st.hk.found=out.length;if(total){const p=Math.min(99,Math.round(got/total*100));if(p!==st.hk.pct){st.hk.pct=p;rerenderSheet()}}}
+  hkScan(carry+dec.decode(),out);return out}
+function sliceStream(file,start,end){let pos=start;const CH=4<<20;return new ReadableStream({async pull(c){if(pos>=end){c.close();return}const b=new Uint8Array(await file.slice(pos,Math.min(end,pos+CH)).arrayBuffer());pos+=CH;c.enqueue(b)}})}
+async function zipFind(file){
+  const tailLen=Math.min(file.size,70000),tail=new DataView(await file.slice(file.size-tailLen).arrayBuffer());
+  let e=-1;for(let i=tailLen-22;i>=0;i--)if(tail.getUint32(i,true)===0x06054b50){e=i;break}if(e<0)throw {msg:'That zip file looks damaged.'};
+  let cdSize=tail.getUint32(e+12,true),cdOff=tail.getUint32(e+16,true);
+  if(cdOff===0xffffffff||cdSize===0xffffffff){const L=e-20;if(L>=0&&tail.getUint32(L,true)===0x07064b50){const z64=Number(tail.getBigUint64(L+8,true)),zv=new DataView(await file.slice(z64,z64+56).arrayBuffer());cdSize=Number(zv.getBigUint64(40,true));cdOff=Number(zv.getBigUint64(48,true))}}
+  const cd=new DataView(await file.slice(cdOff,cdOff+cdSize).arrayBuffer()),td=new TextDecoder();let p=0,best=null;
+  while(p+46<=cd.byteLength&&cd.getUint32(p,true)===0x02014b50){const meth=cd.getUint16(p+10,true);let cs=cd.getUint32(p+20,true),us=cd.getUint32(p+24,true);const nl=cd.getUint16(p+28,true),xl=cd.getUint16(p+30,true),cl=cd.getUint16(p+32,true);let off=cd.getUint32(p+42,true);
+    const name=td.decode(new Uint8Array(cd.buffer,cd.byteOffset+p+46,nl));
+    if(us===0xffffffff||cs===0xffffffff||off===0xffffffff){let q=p+46+nl;const qe=q+xl;while(q+4<=qe){const id=cd.getUint16(q,true),sz=cd.getUint16(q+2,true);if(id===1){let r=q+4;if(us===0xffffffff){us=Number(cd.getBigUint64(r,true));r+=8}if(cs===0xffffffff){cs=Number(cd.getBigUint64(r,true));r+=8}if(off===0xffffffff){off=Number(cd.getBigUint64(r,true))}}q+=4+sz}}
+    if(/(^|\/)export\.xml$/i.test(name))best={meth,cs,us,off};p+=46+nl+xl+cl}
+  if(!best)throw {msg:'export.xml wasn\u2019t in that zip. Pick the export.zip that the Health app made.'};
+  const lh=new DataView(await file.slice(best.off,best.off+30).arrayBuffer());const start=best.off+30+lh.getUint16(26,true)+lh.getUint16(28,true);
+  return {...best,start}}
+async function hkRead(file){
+  hkCtl={stop:false};st.hk={stage:'busy',msg:'Reading '+file.name+'…',found:0,pct:0};rerenderSheet();
+  try{let rows;
+    if(/\.zip$/i.test(file.name)||file.type.includes('zip')){
+      const z=await zipFind(file);let bs=sliceStream(file,z.start,z.start+z.cs);
+      if(z.meth===8){if(typeof DecompressionStream==='undefined')throw {msg:'This phone can\u2019t open zip files here. In Files, tap export.zip to unzip it, then pick export.xml.'};bs=bs.pipeThrough(new DecompressionStream('deflate-raw'))}
+      else if(z.meth!==0)throw {msg:'Fit can\u2019t open this kind of zip. In Files, tap export.zip to unzip it, then pick export.xml.'};
+      st.hk.msg='Reading your Health data…';rows=await hkStreamText(bs,z.us||z.cs*8,hkCtl)}
+    else rows=await hkStreamText(sliceStream(file,0,file.size),file.size,hkCtl);
+    hkShow(rows)}
+  catch(e){if(e?.stop){st.hk={stage:'in'};return rerenderSheet()}st.hk={stage:'in',err:e?.msg||'That file couldn\u2019t be read. In Files, tap export.zip to unzip it, then pick export.xml.'};rerenderSheet()}}
+A.hkPaste=()=>{const txt=$('#hkText').value,u0=settings().unit,out=[];const mon={jan:1,feb:2,mar:3,apr:4,may:5,jun:6,jul:7,aug:8,sep:9,oct:10,nov:11,dec:12};
+  for(let line of txt.split(/\n/)){line=line.trim();if(!line)continue;let date=null,m;
+    if((m=line.match(/(\d{4})-(\d{1,2})-(\d{1,2})/))){date=[m[1],m[2],m[3]];line=line.replace(m[0],' ')}
+    else if((m=line.match(/\b(\d{1,2})\/(\d{1,2})\/(\d{2,4})\b/))){date=[m[3].length===2?'20'+m[3]:m[3],m[1],m[2]];line=line.replace(m[0],' ')}
+    else if((m=line.match(/\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+(\d{1,2}),?\s+(\d{4})/i))){date=[m[3],mon[m[1].toLowerCase()],m[2]];line=line.replace(m[0],' ')}
+    if(!date)continue;let t='';
+    if((m=line.match(/\b(\d{1,2}):(\d{2})(?::\d{2})?\s*(am|pm)?/i))){let h=+m[1];if(m[3]){const pm=/pm/i.test(m[3]);if(h===12)h=pm?12:0;else if(pm)h+=12}t=String(h).padStart(2,'0')+':'+m[2];line=line.replace(m[0],' ')}
+    const wm=line.match(/(\d{2,3}(?:[.,]\d+)?)\s*(lbs?|kg|pounds?|kilograms?)?/i);if(!wm)continue;const u=wm[2]?(/^k/i.test(wm[2])?'kg':'lb'):u0;
+    out.push({date:`${date[0]}-${String(date[1]).padStart(2,'0')}-${String(date[2]).padStart(2,'0')}`,t,w:num(wm[1]),u,src:''})}
+  hkShow(out,'No weigh-ins with a date and a weight were found. Use one per line, like 2024-03-02 7:15 AM 182.4 lb.')};
+A.hkSave=async(v,b)=>{const H=st.hk,use=H.rows.filter(r=>!r.dupe&&(!H.since||r.date>=H.since));b.disabled=true;b.innerHTML='<span class="spin"></span> Importing';
+  const t0=Date.now();await putMany('weights',use.map((r,i)=>({date:r.date,t:r.t,w:r.w,u:r.u,src:'health',ts:t0+i})),n=>{b.innerHTML=`<span class="spin"></span> ${n} of ${use.length}`});
+  st.hk=null;closeSheet();toast(`Imported ${use.length} weigh-ins.`)};
 /* weight trend: one value per day, morning readings preferred, 7-day rolling average */
 function weightSeries(){
   const s=settings(),u=s.unit,amEnd=num(s.wAmEnd)||11,mode=s.wLater||'adjust';
@@ -784,7 +871,7 @@ function weightChart(W,cut){
 }
 function weightBlock(){
   const s=settings(),u=s.unit,W=weightSeries(),cut=ymd(addDays(pd(today()),-st.wtRange)),tr=W.trend,now=tr[tr.length-1];
-  if(!W.raw.length)return card('Body weight','<p class="empty">Log your weight to see a chart and a 7-day average.</p>',`<button class="btnt small" data-a="logWeight">Log</button>`);
+  if(!W.raw.length)return card('Body weight','<p class="empty">Log your weight to see a chart and a 7-day average.</p><button class="btns" style="display:flex;margin:0 auto" data-a="hkOpen">Import from Apple Health</button>',`<button class="btnt small" data-a="logWeight">Log</button>`);
   const inR=tr.filter(p=>p.x>=cut),first=inR[0],chg=now&&first&&inR.length>1?now.y-first.y:null;
   const wk=now?tr.filter(p=>p.x<=ymd(addDays(pd(now.x),-7))).pop():null,wkChg=now&&wk?now.y-wk.y:null;
   const last=W.raw[W.raw.length-1];
@@ -794,7 +881,7 @@ function weightBlock(){
   <div class="seg" style="margin:12px 0 0">${[[14,'2W'],[30,'1M'],[90,'3M'],[365,'1Y'],[5000,'All']].map(([d,n])=>`<button class="${st.wtRange===d?'on':''}" data-a="wtR" data-v="${d}">${n}</button>`).join('')}</div>${weightChart(W,cut)}`;
   const lat=W.raw.filter(r=>!r.am).length;
   if(lat&&s.wLater==='adjust')h+=`<p class="gf" style="margin:8px 0 0">On days with only a later weigh-in, the average uses about ${r1(W.off)} ${u} less, ${W.learned?`learned from ${W.nLearn} days you weighed both morning and later`:'a typical daily swing until Fit learns yours from days you weigh in both morning and later'}. Change this in Settings, then Body weight.</p>`;
-  let out=card('Body weight',h,`<button class="btnt small" data-a="logWeight">Log</button>`);
+  let out=card('Body weight',h,`<span><button class="btnt small" data-a="hkOpen">Import</button> <button class="btnt small" data-a="logWeight">Log</button></span>`);
   const rows=W.raw.slice().reverse().slice(0,120);
   out+=`<details style="margin:6px 4px 0"><summary class="small">All weigh-ins (${W.raw.length})</summary><div class="grp">${rows.map(r=>`<button class="cell tapc" data-a="wtEditOpen" data-v="${esc(r.id)}"><span class="t">${esc(fmtD(r.date,{weekday:'short',month:'short',day:'numeric',year:'numeric'}))}<span class="s">${r.t?esc(hm(r.t)):'No time'} · ${r.am?'Morning':'Later in the day'}</span></span><span class="v">${r1(r.v)} ${u}</span><span class="chev">›</span></button>`).join('')}</div></details>`;
   return out;
@@ -809,7 +896,7 @@ A.habit=id=>{const x=id?{...S.habits.get(id)}:{name:'',dose:'',time:settings().t
   <div class="g2"><div><label class="f" for="hbT">When</label><select id="hbT">${settings().times.map(t=>`<option value="${esc(t.id)}" ${h.time===t.id?'selected':''}>${esc(t.name)}</option>`).join('')}</select></div><div><label class="f" for="hbC">Times a day</label><input id="hbC" inputmode="numeric" value="${esc(h.count||1)}"></div></div>
   <label class="f">Days (none means every day)</label><div class="grp"><div class="daypick">${['S','M','T','W','T','F','S'].map((d,i)=>`<button type="button" class="${h.days.includes(i)?'on':''}" data-a="hbDay" data-v="${i}" aria-pressed="${h.days.includes(i)}" aria-label="${['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'][i]}">${d}</button>`).join('')}</div></div>
   ${h.id?`<div class="grp" style="margin-top:14px"><div class="cell"><span class="t">Paused</span>${sw('id="hbP"',h.active===false,'Paused')}</div></div>`:''}
-  <button class="btnp" style="margin-top:18px">Save</button>${h.id?`<button type="button" class="btnt red" style="width:100%;justify-content:center;margin-top:8px" data-a="hbDel">Delete item</button>`:''}</form>`},()=>{if(!id)$('#hbN').focus()})};
+  <button class="btnp" style="margin-top:18px">Save</button>${h.id?`<button type="button" class="btnt red" style="width:100%;justify-content:center;margin-top:8px" data-a="hbDel">Delete item</button>`:''}</form>`},()=>{if(!id&&!touchUI())$('#hbN').focus()})};
 const hbRead=()=>{const h=st.hab;h.name=$('#hbN').value;h.dose=$('#hbD').value;h.time=$('#hbT').value;h.count=Math.max(1,Math.min(12,r0($('#hbC').value)||1));if($('#hbP'))h.active=!$('#hbP').checked};
 A.hbDay=v=>{hbRead();const h=st.hab,i=+v;h.days=h.days.includes(i)?h.days.filter(x=>x!==i):[...h.days,i].sort();rerenderSheet()};
 A.saveHabit=()=>{hbRead();const h=st.hab;h.name=h.name.trim();if(!h.name)return;h.dose=h.dose.trim();if(h.active!==false)h.active=true;if(!h.order)h.order=Date.now();put('habits',h);closeSheet()};
@@ -926,7 +1013,7 @@ function foodSheet(f,onSave,title){st.fe={f,onSave};const s=settings();
   openSheet(title||(f.id?'Edit food':'Food'),()=>`<form data-form="saveFood"><div class="grp"><div class="cell"><input class="bare" id="feN" value="${esc(f.name)}" placeholder="Food name" required aria-label="Food"></div><div class="cell"><input class="bare" id="feA" value="${esc(f.amount||'')}" placeholder="Amount, e.g. 1 cup" aria-label="Amount"></div>${onSave?'':`<div class="cell"><label class="t" for="feM">Meal</label><select class="bare" id="feM">${meals().map(m=>`<option value="${esc(m.id)}" ${f.meal===m.id?'selected':''}>${esc(m.name)}</option>`).join('')}</select></div><div class="cell"><label class="t" for="feT">Time eaten</label><input class="bare" id="feT" type="time" value="${esc(fTime(f))}" style="width:auto;text-align:right;color:var(--ink2)"></div><div class="cell"><label class="t" for="feD">Date</label><input class="bare" id="feD" type="date" value="${esc(f.date||st.foodDate)}" max="${today()}" style="width:auto;text-align:right;color:var(--ink2)"></div>`}</div>
   <div class="gh"><span>Nutrition</span></div><div class="grp">${Object.keys(NUT).map(k=>`<div class="cell"><label class="t" for="fe_${k}">${NUT[k][0]}</label><input class="bare num" id="fe_${k}" inputmode="decimal" value="${esc(f[k]??'')}"><span class="mute small" style="min-width:28px">${k==='kcal'?'cal':NUT[k][1]}</span></div>`).join('')}</div>
   <div class="row" style="margin:12px 0 0;gap:8px"><span class="small mute grow">Scale</span>${[.5,1.5,2].map(x=>`<button type="button" class="btns" data-a="feScale" data-v="${x}">×${x}</button>`).join('')}</div>
-  <button class="btnp" style="margin-top:16px">Save</button>${!onSave&&f.id?`<div class="row" style="justify-content:space-between;margin-top:6px"><button type="button" class="btnt" data-a="feMine">Add to My foods</button><button type="button" class="btnt red" data-a="feDel">Delete</button></div>`:!onSave?'<button type="button" class="btnt" style="width:100%;justify-content:center" data-a="feMine">Also save to My foods</button>':''}</form>`,()=>{if(!f.name)$('#feN').focus()})}
+  <button class="btnp" style="margin-top:16px">Save</button>${!onSave&&f.id?`<div class="row" style="justify-content:space-between;margin-top:6px"><button type="button" class="btnt" data-a="feMine">Add to My foods</button><button type="button" class="btnt red" data-a="feDel">Delete</button></div>`:!onSave?'<button type="button" class="btnt" style="width:100%;justify-content:center" data-a="feMine">Also save to My foods</button>':''}</form>`,()=>{if(!f.name&&!touchUI())$('#feN').focus()})}
 const feRead=()=>{const o={...st.fe.f,name:$('#feN').value.trim(),amount:$('#feA').value.trim()};if($('#feM'))o.meal=$('#feM').value;if($('#feT'))o.t=$('#feT').value;if($('#feD')&&$('#feD').value)o.date=$('#feD').value;for(const k in NUT)o[k]=k==='kcal'||k==='sodium'?r0($('#fe_'+k).value):r1($('#fe_'+k).value);return o};
 A.feScale=v=>{for(const k in NUT){const i=$('#fe_'+k);if(i.value!=='')i.value=r1(num(i.value)*+v)}const a=$('#feA');if(a.value&&!/×/.test(a.value))a.value=a.value+' ×'+v};
 A.saveFood=()=>{const o=feRead();if(!o.name)return;if(st.fe.onSave){const cb=st.fe.onSave;closeSheet();return cb(o)}o.ts=o.ts||Date.now();o.date=o.date||st.foodDate;delete o.warn;delete o.mine;put('food',o);closeSheet()};
