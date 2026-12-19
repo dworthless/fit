@@ -5,7 +5,7 @@ A free, all-in-one fitness tracker that runs in your phone's browser and install
 - **Workouts:** sets, reps, weight and cardio, with a rest timer, routines and strength charts
 - **Food:** type what you ate ("200 g egg whites, 2 eggs, a pinch of cheese") and get calories, protein, carbs, fat and fiber
 - **Kitchen:** fridge, pantry and freezer, a grocery list that fills itself when you run out, and highly rated recipes based on what you have
-- **Daily checklist:** pills, vitamins and anything else you do every day
+- **Daily checklist:** pills, vitamins and anything else you do every day, including counted items (like 10 stomach vacuums) with a +1 button and an optional hold timer that counts each rep for you
 - **Progress:** a body weight chart with a 7-day average and the time of every weigh-in (morning weigh-ins are preferred; later ones can be estimated, left out or counted as entered), calories over the week, workout counts
 - **Settings (gear, top right):** turn tabs and Today cards on or off and reorder them, pick nutrients to track, rename meals, set units (lb or kg, miles or km, ounces or ml), theme, accent color, text size and more
 

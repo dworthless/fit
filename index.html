@@ -124,6 +124,18 @@ label.f{display:block;font-size:.78rem;color:var(--ink2);margin:12px 4px 5px}
 .chk.done .tt{color:var(--ink2)}
 .chk .tt{font-size:1rem}
 .chk .s{display:block;font-size:.78rem;color:var(--ink2)}
+.cnt{display:flex;align-items:center;gap:10px;min-height:64px;padding:8px 12px 8px 16px;position:relative}
+.chk+.cnt::before,.cnt+.chk::before,.cnt+.cnt::before{content:"";position:absolute;top:0;left:60px;right:0;border-top:.5px solid var(--sep)}
+.cring{width:34px;height:34px;flex:none;position:relative}
+.cring svg{width:34px;height:34px;display:block}
+.cnt .tt{font-size:1rem}.cnt .s{display:block;font-size:.78rem;color:var(--ink2)}
+.cnt.done .tt{color:var(--ink2)}
+.plus{min-width:64px;height:48px;border-radius:12px;background:var(--accent);color:#fff;font-weight:700;font-size:1.05rem;flex:none}
+.plus.done{background:var(--fill);color:var(--green)}
+.minus{width:36px;height:48px;border-radius:12px;color:var(--ink2);font-size:1.3rem;flex:none}
+.hold{display:flex;flex-direction:column;align-items:center;gap:14px;padding:10px 0 20px}
+.hold svg{width:min(70vw,260px);height:auto}
+.hold .ph{font-size:1rem;color:var(--ink2);font-weight:600}
 .gl{font-size:.72rem;color:var(--ink2);padding:10px 16px 2px;font-weight:600}
 .water{display:flex;gap:5px;flex-wrap:wrap;margin:10px 0 12px}
 .glass{width:20px;height:28px;border-radius:3px 3px 7px 7px;border:2px solid var(--ink3);position:relative;overflow:hidden}
@@ -489,7 +501,11 @@ function checklistBlock(d,asCard){
     for(const x of hab){
       if(x.time!==g){g=x.time;inner+=`<div class="gl">${esc(timeName(g))}</div>`}
       const n=prog(x),m=need(x),dn=n>=m,times=chks(dd.checks?.[x.id]);
-      inner+=`<button class="chk ${dn?'done':n?'part':''}" data-a="tick" data-v="${esc(x.id)}" aria-pressed="${dn}"><span class="dot">${dn?CHECK:n?n:''}</span><span class="grow"><span class="tt">${esc(x.name)}</span><span class="s">${dn?'Done '+esc(times.map(hm).join(', ')):[x.dose,m>1?`${n} of ${m}`:''].filter(Boolean).map(esc).join(' · ')}</span></span></button>`;
+      if(m>1||num(x.hold)>0){const C=2*Math.PI*14,pc=Math.min(1,n/m);
+        inner+=`<div class="cnt ${dn?'done':''}"><div class="cring" aria-hidden="true"><svg viewBox="0 0 34 34"><circle cx="17" cy="17" r="14" fill="none" stroke="var(--fill)" stroke-width="4"/><circle cx="17" cy="17" r="14" fill="none" stroke="var(--green)" stroke-width="4" stroke-linecap="round" stroke-dasharray="${C}" stroke-dashoffset="${C*(1-pc)}" transform="rotate(-90 17 17)"/>${dn?`<path d="M11 17.5l4 4 8-9" fill="none" stroke="var(--green)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>`:''}</svg></div>
+        <span class="grow"><span class="tt">${esc(x.name)}</span><span class="s">${dn?`All ${m} done`:`${n} of ${m}`}${num(x.hold)>0?` · ${num(x.hold)}s hold`:''}${x.dose?' · '+esc(x.dose):''}</span></span>
+        ${n?`<button class="minus" data-a="tickMinus" data-v="${esc(x.id)}" aria-label="Undo one">−</button>`:''}${num(x.hold)>0&&!dn?`<button class="plus" data-a="holdStart" data-v="${esc(x.id)}" aria-label="Start hold timer">Start</button>`:`<button class="plus ${dn?'done':''}" data-a="tickPlus" data-v="${esc(x.id)}" aria-label="Add one, ${n} of ${m} done">${dn?CHECK:'+1'}</button>`}</div>`}
+      else inner+=`<button class="chk ${dn?'done':n?'part':''}" data-a="tick" data-v="${esc(x.id)}" aria-pressed="${dn}"><span class="dot">${dn?CHECK:''}</span><span class="grow"><span class="tt">${esc(x.name)}</span><span class="s">${dn?'Done '+esc(times.map(hm).join(', ')):esc(x.dose||'')}</span></span></button>`;
     }
   }
   return asCard?`<div class="gh"><b>Checklist</b><button class="btnt small" data-a="${tabsOn().includes('daily')?'go':'openPage'}" data-v="${tabsOn().includes('daily')?'daily':'set/checklist'}">Edit</button></div><div class="grp">${inner}</div>`:`<div class="grp">${inner}</div>`;
@@ -835,6 +851,32 @@ A.hkPaste=()=>{const txt=$('#hkText').value,u0=settings().unit,out=[];const mon=
 A.hkSave=async(v,b)=>{const H=st.hk,use=H.rows.filter(r=>!r.dupe&&(!H.since||r.date>=H.since));b.disabled=true;b.innerHTML='<span class="spin"></span> Importing';
   const t0=Date.now();await putMany('weights',use.map((r,i)=>({date:r.date,t:r.t,w:r.w,u:r.u,src:'health',ts:t0+i})),n=>{b.innerHTML=`<span class="spin"></span> ${n} of ${use.length}`});
   st.hk=null;closeSheet();toast(`Imported ${use.length} weigh-ins.`)};
+/* hold timer for counted checklist items */
+let HT=null,wakeLock=null;
+async function keepAwake(on){try{if(on&&navigator.wakeLock&&!wakeLock)wakeLock=await navigator.wakeLock.request('screen');if(!on&&wakeLock){await wakeLock.release();wakeLock=null}}catch{}}
+function htBeep(f,n){if(settings().sound)try{prime();if(ac)for(let i=0;i<n;i++){const o=ac.createOscillator(),g=ac.createGain(),t=ac.currentTime+i*.22;o.frequency.value=f;g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(.3,t+.02);g.gain.exponentialRampToValueAtTime(.0001,t+.18);o.connect(g).connect(ac.destination);o.start(t);o.stop(t+.2)}}catch{}if(settings().vibrate)try{navigator.vibrate?.(n>1?[150,80,150]:120)}catch{}}
+A.holdStart=id=>{const h=S.habits.get(id);if(!h)return;prime();HT={id,phase:'ready',end:0,paused:0};keepAwake(true);
+  openSheet(h.name,htBody,null);st.sheet.onClose=()=>{clearInterval(HT?.int);HT=null;keepAwake(false)};htGo('hold')};
+function htState(){const h=S.habits.get(HT.id),m=Math.max(1,num(h.count)||1),n=chks(dayDoc(today()).checks?.[HT.id]).length;return {h,m,n}}
+function htGo(phase){const {h}=htState();HT.phase=phase;HT.total=phase==='hold'?num(h.hold):num(h.rest);HT.end=Date.now()+HT.total*1000;HT.paused=0;if(phase==='hold')htBeep(660,1);clearInterval(HT.int);HT.int=setInterval(htTick,200);htTick()}
+function htTick(){if(!HT||!st.sheet)return;if(HT.paused){htDraw();return}const left=(HT.end-Date.now())/1000;
+  if(left<=0){if(HT.phase==='hold'){const n=addRep(HT.id,1),{m}=htState();if(n>=m){htBeep(990,3);HT.phase='done';clearInterval(HT.int);keepAwake(false)}else{htBeep(880,2);if(num(S.habits.get(HT.id).rest)>0)return htGo('rest');return htGo('hold')}}
+    else if(HT.phase==='rest')return htGo('hold')}
+  htDraw()}
+function htDraw(){const b=$('#shB');if(!b||!HT)return;const {n}=htState(),key=HT.phase+'|'+(HT.paused?1:0)+'|'+n;
+  if(key!==HT.key||!$('#htRing')){HT.key=key;b.innerHTML=htBody();return}
+  const left=HT.paused?HT.paused/1000:Math.max(0,(HT.end-Date.now())/1000),frac=HT.total?Math.max(0,Math.min(1,left/HT.total)):0,C=2*Math.PI*90;
+  $('#htRing').setAttribute('stroke-dashoffset',C*(1-frac));$('#htNum').textContent=Math.ceil(left)}
+function htBody(){if(!HT)return'';const {h,m,n}=htState(),C=2*Math.PI*90,left=HT.paused?HT.paused/1000:Math.max(0,(HT.end-Date.now())/1000),frac=HT.total?Math.max(0,Math.min(1,left/HT.total)):0,done=HT.phase==='done';
+  const col=HT.phase==='rest'?'var(--ink3)':done?'var(--green)':'var(--accent)';
+  return `<div class="hold"><div class="ph">${done?'All done for today':HT.phase==='rest'?'Rest':'Hold'}</div>
+  <svg viewBox="0 0 220 220" role="timer" aria-label="${done?'Done':Math.ceil(left)+' seconds left'}"><circle cx="110" cy="110" r="90" fill="none" stroke="var(--fill)" stroke-width="14"/><circle id="htRing" cx="110" cy="110" r="90" fill="none" stroke="${col}" stroke-width="14" stroke-linecap="round" stroke-dasharray="${C}" stroke-dashoffset="${done?0:C*(1-frac)}" transform="rotate(-90 110 110)"/>
+  <text id="htNum" x="110" y="112" text-anchor="middle" fill="currentColor" font-size="56" font-weight="700" font-family="-apple-system,system-ui" dominant-baseline="middle">${done?m:Math.ceil(left)}</text></svg>
+  <div class="big" style="font-size:1.6rem">${Math.min(n+(done?0:1),m)} <span class="mute" style="font-size:1rem">of ${m}</span></div>
+  ${done?`<button class="btnp" data-a="closeSheet">Done</button>`:`<div class="row" style="gap:10px;width:100%"><button class="btns" style="flex:1;min-height:50px" data-a="htPause">${HT.paused?'Resume':'Pause'}</button><button class="btns" style="flex:1;min-height:50px" data-a="htSkip">${HT.phase==='rest'?'Skip rest':'Count it now'}</button></div><button class="btnt" style="width:100%;justify-content:center" data-a="closeSheet">Stop</button>`}
+  <p class="gf" style="text-align:center">Fit counts each hold for you. Keep this screen open while you go.</p></div>`}
+A.htPause=()=>{if(!HT)return;if(HT.paused){HT.end=Date.now()+HT.paused;HT.paused=0;keepAwake(true)}else{HT.paused=Math.max(0,HT.end-Date.now())}htDraw()};
+A.htSkip=()=>{if(!HT)return;HT.paused=0;HT.end=Date.now();htTick()};
 /* weight trend: one value per day, morning readings preferred, 7-day rolling average */
 function weightSeries(){
   const s=settings(),u=s.unit,amEnd=num(s.wAmEnd)||11,mode=s.wLater||'adjust';
@@ -889,15 +931,22 @@ function weightBlock(){
 A.wtR=v=>{st.wtRange=+v;render()};A.wtDel=id=>del('weights',id);
 
 /* habits */
+function addRep(id,delta){const d=today(),dd={...dayDoc(d),checks:{...dayDoc(d).checks}},h=S.habits.get(id),m=Math.max(1,num(h?.count)||1);let c=chks(dd.checks[id]);
+  if(delta>0){if(c.length>=m)return c.length;c=[...c,nowHM()]}else c=c.slice(0,-1);
+  if(c.length)dd.checks[id]=c;else delete dd.checks[id];put('days',dd);return c.length}
+A.tickPlus=id=>{const h=S.habits.get(id),m=Math.max(1,num(h?.count)||1),before=chks(dayDoc(today()).checks?.[id]).length;if(before>=m)return toast(`${h.name} is done for today. Tap − to undo one.`);const n=addRep(id,1);try{navigator.vibrate?.(n>=m?[60,60,60]:30)}catch{}if(n>=m)toast(`${h.name}: all ${m} done.`)};
+A.tickMinus=id=>addRep(id,-1);
 A.tick=id=>{const d=today(),dd={...dayDoc(d),checks:{...dayDoc(d).checks}},h=S.habits.get(id);const m=Math.max(1,num(h?.count)||1);let c=chks(dd.checks[id]);
   if(c.length>=m)c=[];else c=[...c,nowHM()];if(c.length)dd.checks[id]=m===1?c[0]:c;else delete dd.checks[id];put('days',dd)};
 A.habit=id=>{const x=id?{...S.habits.get(id)}:{name:'',dose:'',time:settings().times[0].id,days:[],count:1};if(!x)return;st.hab={...x,days:[...(x.days||[])]};
   openSheet(id?'Edit item':'New item',()=>{const h=st.hab;return `<form data-form="saveHabit"><label class="f" for="hbN">Name</label><input id="hbN" value="${esc(h.name)}" placeholder="Vitamin D, creatine, stretch" required><label class="f" for="hbD">Dose or note</label><input id="hbD" value="${esc(h.dose||'')}" placeholder="2 capsules with food">
-  <div class="g2"><div><label class="f" for="hbT">When</label><select id="hbT">${settings().times.map(t=>`<option value="${esc(t.id)}" ${h.time===t.id?'selected':''}>${esc(t.name)}</option>`).join('')}</select></div><div><label class="f" for="hbC">Times a day</label><input id="hbC" inputmode="numeric" value="${esc(h.count||1)}"></div></div>
+  <div class="g2"><div><label class="f" for="hbT">When</label><select id="hbT">${settings().times.map(t=>`<option value="${esc(t.id)}" ${h.time===t.id?'selected':''}>${esc(t.name)}</option>`).join('')}</select></div><div><label class="f" for="hbC">Times or reps a day</label><input id="hbC" inputmode="numeric" value="${esc(h.count||1)}"></div></div>
+  <div class="g2"><div><label class="f" for="hbH">Hold timer (seconds)</label><input id="hbH" inputmode="numeric" placeholder="Off" value="${esc(h.hold||'')}"></div><div><label class="f" for="hbR">Rest between (seconds)</label><input id="hbR" inputmode="numeric" placeholder="Off" value="${esc(h.rest||'')}"></div></div>
+  <p class="gf" style="margin:8px 4px 0">With a count above 1, the checklist shows a +1 button and keeps count for you. With a hold timer, tap Start and Fit times each hold, counts the rep, rests, and starts the next one.</p>
   <label class="f">Days (none means every day)</label><div class="grp"><div class="daypick">${['S','M','T','W','T','F','S'].map((d,i)=>`<button type="button" class="${h.days.includes(i)?'on':''}" data-a="hbDay" data-v="${i}" aria-pressed="${h.days.includes(i)}" aria-label="${['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'][i]}">${d}</button>`).join('')}</div></div>
   ${h.id?`<div class="grp" style="margin-top:14px"><div class="cell"><span class="t">Paused</span>${sw('id="hbP"',h.active===false,'Paused')}</div></div>`:''}
   <button class="btnp" style="margin-top:18px">Save</button>${h.id?`<button type="button" class="btnt red" style="width:100%;justify-content:center;margin-top:8px" data-a="hbDel">Delete item</button>`:''}</form>`},()=>{if(!id&&!touchUI())$('#hbN').focus()})};
-const hbRead=()=>{const h=st.hab;h.name=$('#hbN').value;h.dose=$('#hbD').value;h.time=$('#hbT').value;h.count=Math.max(1,Math.min(12,r0($('#hbC').value)||1));if($('#hbP'))h.active=!$('#hbP').checked};
+const hbRead=()=>{const h=st.hab;h.name=$('#hbN').value;h.dose=$('#hbD').value;h.time=$('#hbT').value;h.count=Math.max(1,Math.min(500,r0($('#hbC').value)||1));h.hold=Math.max(0,Math.min(600,r0($('#hbH').value)));h.rest=Math.max(0,Math.min(600,r0($('#hbR').value)));if($('#hbP'))h.active=!$('#hbP').checked};
 A.hbDay=v=>{hbRead();const h=st.hab,i=+v;h.days=h.days.includes(i)?h.days.filter(x=>x!==i):[...h.days,i].sort();rerenderSheet()};
 A.saveHabit=()=>{hbRead();const h=st.hab;h.name=h.name.trim();if(!h.name)return;h.dose=h.dose.trim();if(h.active!==false)h.active=true;if(!h.order)h.order=Date.now();put('habits',h);closeSheet()};
 A.hbDel=()=>{if(st.hab?.id)del('habits',st.hab.id);closeSheet()};
