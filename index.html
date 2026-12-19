@@ -430,7 +430,9 @@ document.addEventListener('focusout',e=>{if(!isStandalone()||!/INPUT|TEXTAREA|SE
 /* ================= domain helpers ================= */
 const dayDoc=d=>S.days.get(d)||{id:d,date:d,checks:{}};
 const waterMl=dd=>dd.ml!=null?num(dd.ml):num(dd.water)*236.6;
-const foodsOn=d=>arr('food').filter(f=>f.date===d).sort((a,b)=>(a.ts||0)-(b.ts||0));
+const fTime=f=>{if(f.t)return f.t;if(!f.ts)return'';const d=new Date(f.ts);return ymd(d)===f.date?String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0'):''};
+const foodsOn=d=>arr('food').filter(f=>f.date===d).sort((a,b)=>(fTime(a)||'99').localeCompare(fTime(b)||'99')||(a.ts||0)-(b.ts||0));
+const logTime=()=>{const v=$('#lkTime')?.value;return v||(st.foodDate===today()?nowHM():'')};
 const totals=list=>{const t={};for(const k in NUT)t[k]=0;for(const f of list)for(const k in NUT)t[k]+=num(f[k]);return t};
 const chks=v=>v==null?[]:Array.isArray(v)?v:[v];
 const habitsFor=d=>{const dw=pd(d).getDay(),tids=settings().times.map(t=>t.id);return arr('habits').filter(h=>h.active!==false&&(!h.days?.length||h.days.includes(dw))).sort((a,b)=>(tids.indexOf(a.time)+99)%99-(tids.indexOf(b.time)+99)%99||(a.order||0)-(b.order||0))};
@@ -562,7 +564,7 @@ VIEWS.food=()=>{
   h+=`<div class="grp pad"><div class="row between"><div><div class="mute small">Eaten</div><div class="big">${en(t.kcal).toLocaleString()}</div></div><div style="text-align:right"><div class="mute small">${left>=0?'Left':'Over'}</div><div class="big" style="color:${left>=0?'inherit':'var(--red)'}">${en(Math.abs(left)).toLocaleString()}</div></div></div><div class="pb" style="margin-top:10px"><b style="width:${Math.min(100,t.kcal/(g.kcal||1)*100)}%"></b></div>
   <div class="g${Math.min(4,s.nuts.length)===4?'2':'3'}" style="margin-top:12px;${s.nuts.length===4?'grid-template-columns:repeat(4,minmax(0,1fr))':''}">${s.nuts.map(k=>`<div><div class="mute small">${NUT[k][0]}</div><div style="font-weight:600">${r0(t[k])}<span class="mute small"> / ${r0(g[k])}${NUT[k][1]}</span></div><div class="pb"><b style="width:${Math.min(100,t[k]/(g[k]||1)*100)}%"></b></div></div>`).join('')}</div></div>`;
   h+=`<div class="gh"><b>Add food</b></div><div class="grp pad"><form data-form="lookup"><textarea id="lkText" aria-label="What did you eat" placeholder="200 g egg whites, 2 eggs, a pinch of cheese, 150 g grilled chicken thighs" style="min-height:70px">${esc(st.lkDraft||'')}</textarea>
-  <div class="row" style="margin-top:10px"><select id="lkMeal" aria-label="Meal" style="flex:1">${meals().map(m=>`<option value="${esc(m.id)}" ${m.id===(st.meal||mealNow())?'selected':''}>${esc(m.name)}</option>`).join('')}</select>${IMG||(!ON_CLAUDE&&AIX.on())?`<label class="btns" style="flex:none;min-height:44px">Photo<input type="file" accept="image/*" hidden data-ch="lkImg"></label>`:''}<button class="btns solid" style="flex:none;min-height:44px" ${st.lookupBusy||(!AIX.on()&&!S.myfoods.size)?'disabled':''}>${st.lookupBusy?'<span class="spin"></span>':'Look up'}</button></div></form>`;
+  <div class="g2" style="margin-top:10px"><select id="lkMeal" aria-label="Meal">${meals().map(m=>`<option value="${esc(m.id)}" ${m.id===(st.meal||mealNow())?'selected':''}>${esc(m.name)}</option>`).join('')}</select><input id="lkTime" type="time" aria-label="Time eaten" value="${esc(st.lkTime||'')}" data-ch="lkTimeSet" title="Time eaten. Leave empty to use the current time."></div><div class="row" style="margin-top:10px"><span class="small mute grow">${st.lkTime?'Eaten at '+esc(hm(st.lkTime)):st.foodDate===today()?'Time: now, or set when you ate':'Set a time if you like'}</span>${IMG||(!ON_CLAUDE&&AIX.on())?`<label class="btns" style="flex:none;min-height:44px">Photo<input type="file" accept="image/*" hidden data-ch="lkImg"></label>`:''}<button class="btns solid" style="flex:none;min-height:44px" ${st.lookupBusy||(!AIX.on()&&!S.myfoods.size)?'disabled':''}>${st.lookupBusy?'<span class="spin"></span>':'Look up'}</button></div></form>`;
   if(st.lkImgName)h+=`<p class="small mute" style="margin-top:6px">Photo: ${esc(st.lkImgName)} <button class="btnt small" data-a="lkImgClear">Remove</button></p>`;
   if(!AIX.on())h+=`<p class="small mute" style="margin-top:8px">${ON_CLAUDE?'AI lookup isn\u2019t available here.':'Turn on free AI to look foods up.'} Foods saved in My foods still work, and you can enter numbers by hand.</p>${ON_CLAUDE?'':'<button class="btns solid" style="margin-top:10px" data-a="aiSetup">Set up free AI</button>'}`;
   if(st.lookup){const L=st.lookup;
@@ -577,7 +579,7 @@ VIEWS.food=()=>{
   const mids=meals().map(m=>m.id);
   for(const m of meals().concat(list.some(f=>!mids.includes(f.meal))?[{id:'_other',name:'Other'}]:[])){
     const L=list.filter(f=>m.id==='_other'?!mids.includes(f.meal):f.meal===m.id),tt=totals(L);
-    const rows=L.map(f=>`<div class="cell"><button class="t" style="text-align:left;min-height:40px" data-a="foodEdit" data-v="${esc(f.id)}">${esc(f.name)}<span class="s">${esc(f.amount?f.amount+' · ':'')}${s.nuts.slice(0,3).map(k=>NUT[k][0][0]+' '+r0(f[k])).join(' · ')}</span></button><span class="kc">${en(f.kcal)}</span></div>`).join('');
+    const rows=L.map(f=>`<div class="cell"><button class="t" style="text-align:left;min-height:40px" data-a="foodEdit" data-v="${esc(f.id)}">${esc(f.name)}<span class="s">${fTime(f)?esc(hm(fTime(f)))+' · ':''}${esc(f.amount?f.amount+' · ':'')}${s.nuts.slice(0,3).map(k=>NUT[k][0][0]+' '+r0(f[k])).join(' · ')}</span></button><span class="kc">${en(f.kcal)}</span></div>`).join('');
     h+=`<div class="gh"><b>${esc(m.name)}</b><span>${en(tt.kcal)} ${enU()}</span></div>`+(L.length?`<div class="grp">${rows}</div>`:'')+(m.id!=='_other'?`<div class="gf row" style="gap:14px">${L.length?'':'<span>Nothing yet.</span>'}<span class="grow"></span><button class="btnt small" data-a="copyMeal" data-v="${esc(m.id)}">Copy from yesterday</button>${L.length>1?`<button class="btnt small" data-a="mealToFood" data-v="${esc(m.id)}">Save as one food</button>`:''}</div>`:'');
   }
   return h;
@@ -889,6 +891,7 @@ if(tEnd>Date.now())showTimer();else ls.del('fit.timer');
 A.fDay=v=>{const n=ymd(addDays(pd(st.foodDate),+v));if(n>today())return;st.foodDate=n;st.lookup=null;render()};
 let lkImg=null;
 A.lkImg=(v,el)=>{lkImg=el.files?.[0]||null;st.lkImgName=lkImg?.name||'';render()};
+A.lkTimeSet=v=>{st.lkTime=v;st.lkDraft=$('#lkText')?.value||st.lkDraft;render()};
 A.lkImgClear=()=>{lkImg=null;st.lkImgName='';render()};
 function sane(it){const c=4*num(it.p)+4*num(it.c)+9*num(it.f);return Math.abs(num(it.kcal)-c)>Math.max(40,.25*num(it.kcal))}
 const cleanItem=it=>{const o={name:String(it.name||'Food').slice(0,80),amount:String(it.amount||'').slice(0,40)};for(const k in NUT)o[k]=k==='kcal'||k==='sodium'?r0(it[k]):r1(it[k]);o.warn=sane(o);return o};
@@ -898,7 +901,7 @@ A.lookup=async()=>{
   const text=$('#lkText').value.trim(),meal=$('#lkMeal').value;st.meal=meal;st.lkDraft=text;
   if(!text&&!lkImg)return toast('Type what you ate first.');
   const mine=!lkImg&&myFoodMatch(text);
-  if(mine){st.lookup={items:mine,meal};if(!settings().lkReview)return A.lkAdd();return render()}
+  if(mine){st.lookup={items:mine,meal,t:logTime()};if(!settings().lkReview)return A.lkAdd();return render()}
   if(!AIX.on())return toast('No saved food matches. Enter it by hand or turn on AI in Settings.');
   st.lookupBusy=true;st.lookup=null;render();
   const s=settings(),mf=arr('myfoods').slice(0,40).map(f=>`${f.name} (${f.amount||'1 serving'}): ${r0(f.kcal)} kcal, ${r1(f.p)} p, ${r1(f.c)} c, ${r1(f.f)} f`);
@@ -907,24 +910,24 @@ ${mf.length?'If they mention one of their saved foods, use exactly these values,
 Reply with only JSON: {"items":[{"name":"Chicken thigh, boneless skinless, grilled","amount":"150 g","kcal":314,"p":38.7,"c":0,"f":16.9,"fiber":0,"sugar":0,"satfat":4.6,"sodium":140}]}
 kcal is calories; p, c, f, fiber, sugar and satfat are grams; sodium is milligrams; all for the whole amount eaten.
 What they ate: ${text||'(see photo)'}`;
-  try{const r=await AIX.json(prompt,lkImg?{images:[lkImg]}:{});const items=(r?.items||[]).map(cleanItem);st.lookup=items.length?{items,meal}:{err:'No foods found in that. Try naming a food and an amount.'};if(items.length&&!s.lkReview){st.lookupBusy=false;return A.lkAdd()}}
+  try{const r=await AIX.json(prompt,lkImg?{images:[lkImg]}:{});const items=(r?.items||[]).map(cleanItem);st.lookup=items.length?{items,meal,t:logTime()}:{err:'No foods found in that. Try naming a food and an amount.'};if(items.length&&!s.lkReview){st.lookupBusy=false;return A.lkAdd()}}
   catch(e){st.lookup={err:aiErr(e)}}
   st.lookupBusy=false;render();
 };
 A.lkDrop=i=>{st.lookup.items.splice(+i,1);render()};
 A.lkEdit=i=>{const it=st.lookup.items[+i];foodSheet({...it,meal:st.lookup.meal,date:st.foodDate},o=>{st.lookup.items[+i]={...cleanItem(o),mine:it.mine};render()})};
-A.lkAdd=async()=>{const L=st.lookup,ts=Date.now();for(const [i,it] of L.items.entries()){const o={...it,date:st.foodDate,meal:L.meal,ts:ts+i};delete o.warn;delete o.mine;await put('food',o,true)}toast(`Added ${L.items.length} to ${mealName(L.meal)}.`,{label:'Undo',fn:()=>{arr('food').filter(f=>f.ts>=ts&&f.ts<ts+L.items.length).forEach(f=>del('food',f.id,false))}});st.lookup=null;st.lkDraft='';lkImg=null;st.lkImgName='';render()};
-A.reAdd=id=>{const f=S.food.get(id);if(!f)return;const m=$('#lkMeal')?.value||mealNow();put('food',{...f,id:undefined,date:st.foodDate,meal:m,ts:Date.now()}).then(n=>toast(`Added ${f.name} to ${mealName(m)}.`,{label:'Undo',fn:()=>del('food',n.id,false)}))};
-A.copyMeal=m=>{const y=ymd(addDays(pd(st.foodDate),-1)),L=foodsOn(y).filter(f=>f.meal===m);if(!L.length)return toast(`Nothing logged for ${mealName(m)} the day before.`);const ts=Date.now();L.forEach((f,i)=>put('food',{...f,id:undefined,date:st.foodDate,ts:ts+i},true));schedRender();toast(`Copied ${L.length} from yesterday.`)};
+A.lkAdd=async()=>{const L=st.lookup,ts=Date.now();for(const [i,it] of L.items.entries()){const o={...it,date:st.foodDate,meal:L.meal,ts:ts+i,t:$('#lkTime')?.value||L.t||''};delete o.warn;delete o.mine;await put('food',o,true)}toast(`Added ${L.items.length} to ${mealName(L.meal)}.`,{label:'Undo',fn:()=>{arr('food').filter(f=>f.ts>=ts&&f.ts<ts+L.items.length).forEach(f=>del('food',f.id,false))}});st.lookup=null;st.lkDraft='';st.lkTime='';lkImg=null;st.lkImgName='';render()};
+A.reAdd=id=>{const f=S.food.get(id);if(!f)return;const m=$('#lkMeal')?.value||mealNow();put('food',{...f,id:undefined,date:st.foodDate,meal:m,ts:Date.now(),t:logTime()}).then(n=>toast(`Added ${f.name} to ${mealName(m)}.`,{label:'Undo',fn:()=>del('food',n.id,false)}))};
+A.copyMeal=m=>{const y=ymd(addDays(pd(st.foodDate),-1)),L=foodsOn(y).filter(f=>f.meal===m);if(!L.length)return toast(`Nothing logged for ${mealName(m)} the day before.`);const ts=Date.now();L.forEach((f,i)=>put('food',{...f,id:undefined,date:st.foodDate,ts:ts+i,t:fTime(f)},true));schedRender();toast(`Copied ${L.length} from yesterday.`)};
 A.mealToFood=m=>{const L=foodsOn(st.foodDate).filter(f=>f.meal===m),t=totals(L);const nm=`${mealName(m)} (${fmtD(st.foodDate,{month:'short',day:'numeric'})})`;foodSheet({name:nm,amount:'1 meal',...Object.fromEntries(Object.keys(NUT).map(k=>[k,k==='kcal'||k==='sodium'?r0(t[k]):r1(t[k])])),meal:m},o=>{put('myfoods',{...o,id:undefined,meal:undefined,date:undefined});toast('Saved to My foods.')},'Save as one food')};
-A.foodManual=()=>foodSheet({name:'',amount:'',meal:$('#lkMeal')?.value||mealNow(),date:st.foodDate});
+A.foodManual=()=>foodSheet({name:'',amount:'',meal:$('#lkMeal')?.value||mealNow(),date:st.foodDate,t:logTime()});
 A.foodEdit=id=>{const f=S.food.get(id);if(f)foodSheet({...f})};
 function foodSheet(f,onSave,title){st.fe={f,onSave};const s=settings();
-  openSheet(title||(f.id?'Edit food':'Food'),()=>`<form data-form="saveFood"><div class="grp"><div class="cell"><input class="bare" id="feN" value="${esc(f.name)}" placeholder="Food name" required aria-label="Food"></div><div class="cell"><input class="bare" id="feA" value="${esc(f.amount||'')}" placeholder="Amount, e.g. 1 cup" aria-label="Amount"></div>${onSave?'':`<div class="cell"><label class="t" for="feM">Meal</label><select class="bare" id="feM">${meals().map(m=>`<option value="${esc(m.id)}" ${f.meal===m.id?'selected':''}>${esc(m.name)}</option>`).join('')}</select></div>`}</div>
+  openSheet(title||(f.id?'Edit food':'Food'),()=>`<form data-form="saveFood"><div class="grp"><div class="cell"><input class="bare" id="feN" value="${esc(f.name)}" placeholder="Food name" required aria-label="Food"></div><div class="cell"><input class="bare" id="feA" value="${esc(f.amount||'')}" placeholder="Amount, e.g. 1 cup" aria-label="Amount"></div>${onSave?'':`<div class="cell"><label class="t" for="feM">Meal</label><select class="bare" id="feM">${meals().map(m=>`<option value="${esc(m.id)}" ${f.meal===m.id?'selected':''}>${esc(m.name)}</option>`).join('')}</select></div><div class="cell"><label class="t" for="feT">Time eaten</label><input class="bare" id="feT" type="time" value="${esc(fTime(f))}" style="width:auto;text-align:right;color:var(--ink2)"></div><div class="cell"><label class="t" for="feD">Date</label><input class="bare" id="feD" type="date" value="${esc(f.date||st.foodDate)}" max="${today()}" style="width:auto;text-align:right;color:var(--ink2)"></div>`}</div>
   <div class="gh"><span>Nutrition</span></div><div class="grp">${Object.keys(NUT).map(k=>`<div class="cell"><label class="t" for="fe_${k}">${NUT[k][0]}</label><input class="bare num" id="fe_${k}" inputmode="decimal" value="${esc(f[k]??'')}"><span class="mute small" style="min-width:28px">${k==='kcal'?'cal':NUT[k][1]}</span></div>`).join('')}</div>
   <div class="row" style="margin:12px 0 0;gap:8px"><span class="small mute grow">Scale</span>${[.5,1.5,2].map(x=>`<button type="button" class="btns" data-a="feScale" data-v="${x}">×${x}</button>`).join('')}</div>
   <button class="btnp" style="margin-top:16px">Save</button>${!onSave&&f.id?`<div class="row" style="justify-content:space-between;margin-top:6px"><button type="button" class="btnt" data-a="feMine">Add to My foods</button><button type="button" class="btnt red" data-a="feDel">Delete</button></div>`:!onSave?'<button type="button" class="btnt" style="width:100%;justify-content:center" data-a="feMine">Also save to My foods</button>':''}</form>`,()=>{if(!f.name)$('#feN').focus()})}
-const feRead=()=>{const o={...st.fe.f,name:$('#feN').value.trim(),amount:$('#feA').value.trim()};if($('#feM'))o.meal=$('#feM').value;for(const k in NUT)o[k]=k==='kcal'||k==='sodium'?r0($('#fe_'+k).value):r1($('#fe_'+k).value);return o};
+const feRead=()=>{const o={...st.fe.f,name:$('#feN').value.trim(),amount:$('#feA').value.trim()};if($('#feM'))o.meal=$('#feM').value;if($('#feT'))o.t=$('#feT').value;if($('#feD')&&$('#feD').value)o.date=$('#feD').value;for(const k in NUT)o[k]=k==='kcal'||k==='sodium'?r0($('#fe_'+k).value):r1($('#fe_'+k).value);return o};
 A.feScale=v=>{for(const k in NUT){const i=$('#fe_'+k);if(i.value!=='')i.value=r1(num(i.value)*+v)}const a=$('#feA');if(a.value&&!/×/.test(a.value))a.value=a.value+' ×'+v};
 A.saveFood=()=>{const o=feRead();if(!o.name)return;if(st.fe.onSave){const cb=st.fe.onSave;closeSheet();return cb(o)}o.ts=o.ts||Date.now();o.date=o.date||st.foodDate;delete o.warn;delete o.mine;put('food',o);closeSheet()};
 A.feMine=()=>{const o=feRead();if(!o.name)return toast('Name it first.');const ex=arr('myfoods').find(x=>norm(x.name)===norm(o.name));const m={id:ex?.id,name:o.name,amount:o.amount};for(const k in NUT)m[k]=o[k];put('myfoods',m);toast(`Saved \u201c${o.name}\u201d to My foods. Type its name to log it instantly.`)};
@@ -932,7 +935,7 @@ A.feDel=()=>{const id=st.fe.f.id;closeSheet();if(id)del('food',id)};
 A.myFoods=()=>openSheet('My foods',()=>{const M=arr('myfoods').sort((a,b)=>String(a.name).localeCompare(b.name));return `<p class="gf" style="margin:0 4px 10px">Foods with exact numbers. Type a name, like \u201c2 protein shake\u201d, to log it without AI.</p>`+(M.length?grp(null,M.map(f=>`<div class="cell"><button class="t" style="text-align:left;min-height:40px" data-a="mfEdit" data-v="${esc(f.id)}">${esc(f.name)}<span class="s">${esc(f.amount||'1 serving')} · ${en(f.kcal)} ${enU()} · P ${r0(f.p)}</span></button><button class="btns" data-a="mfLog" data-v="${esc(f.id)}">Log</button></div>`).join('')):'<p class="empty">None yet. Open any food you logged and tap Add to My foods, or add one here.</p>')+`<button class="btnp" style="margin-top:14px" data-a="mfNew">New food</button>`});
 A.mfNew=()=>{closeSheet();setTimeout(()=>foodSheet({name:'',amount:''},o=>{const m={name:o.name,amount:o.amount};for(const k in NUT)m[k]=o[k];put('myfoods',m);toast('Saved to My foods.')},'New food'),320)};
 A.mfEdit=id=>{const f=S.myfoods.get(id);closeSheet();setTimeout(()=>foodSheet({...f},o=>{const m={id,name:o.name,amount:o.amount};for(const k in NUT)m[k]=o[k];put('myfoods',m)},'Edit My food'),320)};
-A.mfLog=id=>{const f=S.myfoods.get(id),m=mealNow();const o={name:f.name,amount:f.amount,date:st.foodDate,meal:$('#lkMeal')?.value||m,ts:Date.now()};for(const k in NUT)o[k]=f[k];put('food',o);toast(`Logged ${f.name}.`)};
+A.mfLog=id=>{const f=S.myfoods.get(id),m=mealNow();const o={name:f.name,amount:f.amount,date:st.foodDate,meal:$('#lkMeal')?.value||m,ts:Date.now(),t:logTime()};for(const k in NUT)o[k]=f[k];put('food',o);toast(`Logged ${f.name}.`)};
 
 /* ================= kitchen ================= */
 A.kit=v=>{st.kit=v;render()};A.loc=v=>{st.loc=v;render()};
@@ -977,7 +980,7 @@ Nutrition is per serving. Steps are a short summary in your own words, 4 to 8 of
   catch(e){st.recErr=aiErr(e)}
   st.recBusy=false;render()};
 A.recMissing=i=>{const r=st.recipes.list[+i];let n=0;r.missing.forEach((m,k)=>{if(!onList(m)){put('grocery',{name:m,done:false,ts:Date.now()+k,note:'For '+r.name});n++}});toast(n?`Added ${n} to your grocery list.`:'Already on your list.')};
-A.recLog=i=>{const r=st.recipes.list[+i],m=mealNow();put('food',{name:r.name,amount:'1 serving',kcal:r0(r.kcal),p:r1(r.p),c:r1(r.c),f:r1(r.f),fiber:r1(r.fiber),date:today(),meal:m,ts:Date.now(),src:'recipe'});toast(`Logged ${r.name} to ${mealName(m)}.`)};
+A.recLog=i=>{const r=st.recipes.list[+i],m=mealNow();put('food',{name:r.name,amount:'1 serving',kcal:r0(r.kcal),p:r1(r.p),c:r1(r.c),f:r1(r.f),fiber:r1(r.fiber),date:today(),meal:m,ts:Date.now(),t:nowHM(),src:'recipe'});toast(`Logged ${r.name} to ${mealName(m)}.`)};
 
 /* ================= data ================= */
 const backupText=()=>JSON.stringify({app:'fit',v:2,at:new Date().toISOString(),data:dump()});
@@ -988,7 +991,7 @@ A.bkRestore=()=>restoreFrom($('#bkIn').value);
 A.bkFileIn=(v,el)=>{const f=el.files?.[0];if(!f)return;f.text().then(restoreFrom)};
 A.csv=k=>{const q=v=>{v=String(v??'');return /[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v};let rows;
   if(k==='workouts'){rows=[['Date','Workout','Exercise','Set','Weight','Unit','Reps','Minutes','Distance','Notes']];for(const w of workouts().slice().reverse())for(const e of w.ex||[]){if(e.kind==='c')rows.push([w.date,w.name,e.n,'','','','',e.min,e.dist?e.dist+' '+(e.du||'mi'):'',w.notes]);else(e.sets||[]).forEach((s,i)=>rows.push([w.date,w.name,e.n,i+1,s.w,w.u||'lb',s.r,'','',i?'':w.notes]))}}
-  else{rows=[['Date','Meal','Food','Amount',...Object.values(NUT).map(n=>n[0]+(n[1]==='cal'?'':' ('+n[1]+')'))]];for(const f of arr('food').sort((a,b)=>a.date.localeCompare(b.date)||(a.ts||0)-(b.ts||0)))rows.push([f.date,mealName(f.meal),f.name,f.amount,...Object.keys(NUT).map(n=>f[n]??'')])}
+  else{rows=[['Date','Time','Meal','Food','Amount',...Object.values(NUT).map(n=>n[0]+(n[1]==='cal'?'':' ('+n[1]+')'))]];for(const f of arr('food').sort((a,b)=>a.date.localeCompare(b.date)||(fTime(a)||'99').localeCompare(fTime(b)||'99')))rows.push([f.date,fTime(f),mealName(f.meal),f.name,f.amount,...Object.keys(NUT).map(n=>f[n]??'')])}
   copyText(rows.map(r=>r.map(q).join(',')).join('\n'),`Copied ${rows.length-1} rows. Paste them into a spreadsheet.`)};
 
 /* ================= iPhone Notes import ================= */
