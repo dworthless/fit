@@ -41,11 +41,13 @@ To update the app later, upload the new `index.html`, then change the version (f
 Food lookup, recipe search and reading old workout notes use Google's Gemini AI. It's free with your own key, and the app walks you through it: tap **Set up** on the Today screen, or the gear (top right), then **AI**.
 
 1. Tap **Open Google AI Studio** in the app (or go to https://aistudio.google.com/apikey in Safari).
-2. Sign in with any Google account, like a Gmail address.
+2. Sign in with a personal Google account, like a Gmail address. Work and school accounts often have AI Studio turned off.
 3. If Google shows its terms, accept them. Google usually makes your first key for you.
 4. If you don't see a key, tap **Create API key**.
-5. Tap the copy button next to the key. It's a long mix of letters and numbers.
-6. Back in the app, tap **Paste**, then **Save**. The app checks the key with Google and tells you if it works.
+5. Tap the key, then the copy button next to it. It starts with `AIza` and is a long mix of letters and numbers.
+6. Go back to the app the same way you opened it (the home screen icon if you use that), tap **Paste**, then **Save**. The app checks the key with Google, picks an AI model your key can use, and shows Google's exact message if something's wrong.
+
+Google's free tier doesn't include web search on its newest models, so recipe search may come back without verified links. The app switches to a model that does allow it when one is available.
 
 You only need the free tier, so skip any offer to add billing. The app allows 50 AI lookups a day on each phone by default (you can change it), which keeps you well inside Google's free limits.
 

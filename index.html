@@ -304,31 +304,70 @@ const AIX={claude:null,web:false,
   },
   async search(prompt,o={}){
     if(this.claude){if(!this.web)return {value:await this.json(prompt,o),sources:[]};const r=await this.claude(prompt,{webSearch:true,cache:false,signal:o.signal});return {value:parseJSON(r.text),sources:r.sources||[]}}
-    this.count();const r=await gemini(prompt,{...o,search:true});return {value:parseJSON(r.text),sources:r.sources};
+    this.count();const cfg=this.keyCfg()||{};
+    if(!(cfg.noSearch>Date.now())){for(const m of [cfg.searchModel,cfg.model,...(cfg.searchAlts||[])].filter((x,i,a)=>x&&a.indexOf(x)===i).slice(0,3)){try{const r=await gemini(prompt,{...o,search:true,model:m});if(m!==cfg.searchModel)ls.set('fit.aikey',{...this.keyCfg(),searchModel:m});return {value:parseJSON(r.text),sources:r.sources}}catch(e){if(!['no_free','rate_limited','no_model','bad_request','forbidden'].includes(e?.code))throw e}}
+      ls.set('fit.aikey',{...this.keyCfg(),noSearch:Date.now()+864e5})}
+    const r=await gemini(prompt,{...o,json:true});return {value:parseJSON(r.text),sources:[]};
   }
 };
 function parseJSON(t){t=String(t||'');try{return JSON.parse(t)}catch{}const f=t.match(/```(?:json)?\s*([\s\S]*?)```/);if(f){try{return JSON.parse(f[1])}catch{}}const a=t.search(/[\[{]/),b=Math.max(t.lastIndexOf('}'),t.lastIndexOf(']'));if(a>=0&&b>a){try{return JSON.parse(t.slice(a,b+1))}catch{}}throw {code:'invalid_json',text:t}}
 const b64=b=>new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(String(r.result).split(',')[1]);r.onerror=no;r.readAsDataURL(b)});
-async function gemini(prompt,{images,search,json,signal}){
+const GBASE='https://generativelanguage.googleapis.com/v1beta/';
+async function gfetch(path,{body,signal,key}={}){
+  const k=key||AIX.keyCfg()?.key;if(!k)throw {code:'no_key'};let r;
+  try{r=await fetch(GBASE+path,{method:body?'POST':'GET',headers:body?{'content-type':'application/json','x-goog-api-key':k}:{'x-goog-api-key':k},body:body?JSON.stringify(body):undefined,signal,cache:'no-store'})}
+  catch(e){if(e?.name==='AbortError')throw {code:'cancelled'};throw {code:navigator.onLine===false?'offline':'network',gmsg:String(e?.message||'').slice(0,120)}}
+  let d=null;try{d=await r.json()}catch{}
+  if(r.ok)return d||{};
+  const m=String(d?.error?.message||('HTTP '+r.status)).slice(0,300);let code='upstream_error';
+  if(/api key not valid|api_key_invalid|api key expired|api key not found/i.test(m))code='bad_key';
+  else if(r.status===429)code=/limit:\s*0\b|free_tier|free tier/i.test(m)?'no_free':'rate_limited';
+  else if(r.status===403)code='forbidden';
+  else if(r.status===404)code='no_model';
+  else if(r.status===400)code=/location is not supported|user location/i.test(m)?'region':'bad_request';
+  throw {code,gmsg:m,status:r.status};
+}
+async function gemini(prompt,{images,search,json,signal,model}={}){
   const cfg=AIX.keyCfg()||{};const parts=[{text:prompt}];
   for(const im of images?[].concat(images):[])parts.push({inline_data:{mime_type:im.type||'image/jpeg',data:await b64(im)}});
   const body={contents:[{role:'user',parts}]};
   if(search)body.tools=[{google_search:{}}];else if(json)body.generationConfig={responseMimeType:'application/json'};
-  let r;try{r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(cfg.model||'gemini-flash-latest')+':generateContent',{method:'POST',headers:{'content-type':'application/json','x-goog-api-key':cfg.key},body:JSON.stringify(body),signal})}catch(e){throw {code:e?.name==='AbortError'?'cancelled':'offline'}}
-  if(r.status===429)throw {code:'rate_limited'};if(r.status===400||r.status===403)throw {code:'bad_key'};if(!r.ok)throw {code:'upstream_error'};
-  const d=await r.json();const c=d.candidates?.[0];
-  return {text:(c?.content?.parts||[]).map(x=>x.text||'').join(''),sources:(c?.groundingMetadata?.groundingChunks||[]).map(g=>({url:g.web?.uri,title:g.web?.title})).filter(x=>x.url)};
+  const models=model?[model]:[cfg.model||'gemini-flash-latest',...(cfg.alts||[])].filter((x,i,a)=>a.indexOf(x)===i).slice(0,3);let last;
+  for(const m of models){try{const d=await gfetch('models/'+encodeURIComponent(m)+':generateContent',{body,signal});const c=d.candidates?.[0];
+      if(!c)throw {code:'blocked',gmsg:String(d.promptFeedback?.blockReason||'')};
+      if(!model&&m!==cfg.model)ls.set('fit.aikey',{...AIX.keyCfg(),model:m});
+      return {text:(c.content?.parts||[]).map(x=>x.text||'').join(''),sources:(c.groundingMetadata?.groundingChunks||[]).map(g=>({url:g.web?.uri,title:g.web?.title})).filter(x=>x.url)}}
+    catch(e){last=e;if(!['no_model','no_free'].includes(e?.code))throw e}}
+  throw last;
 }
-function aiErr(e){const c=e?.code;
+async function pickModels(key){
+  const d=await gfetch('models?pageSize=200',{key});
+  const ids=(d.models||[]).filter(m=>(m.supportedGenerationMethods||[]).includes('generateContent')).map(m=>String(m.name).replace(/^models\//,''));
+  const ver=id=>parseFloat((id.match(/^gemini-(\d+(?:\.\d+)?)/)||[])[1]||0),byVer=(a,b)=>ver(b)-ver(a);
+  const flash=ids.filter(i=>/^gemini-\d+(\.\d+)?-flash$/.test(i)).sort(byVer),lite=ids.filter(i=>/^gemini-\d+(\.\d+)?-flash-lite$/.test(i)).sort(byVer);
+  const latest=['gemini-flash-latest','gemini-flash-lite-latest'].filter(i=>ids.includes(i));
+  const cands=[...flash.slice(0,2),...latest,...lite.slice(0,2)].filter((x,i,a)=>a.indexOf(x)===i);
+  const searchAlts=ids.filter(i=>/^gemini-2\.5-flash(-lite)?$/.test(i)).sort().reverse();
+  return {cands:cands.length?cands:['gemini-flash-latest'],searchAlts,count:ids.length};
+}
+function aiErr(e){const c=e?.code,g=e?.gmsg?` Google said: \u201c${String(e.gmsg).slice(0,160)}\u201d`:'';
   if(c==='not_granted'||c==='sampling_disabled')return 'AI isn\u2019t allowed for this app right now, so you can add it by hand.';
-  if(c==='rate_limited')return 'The AI usage limit is reached for now. Try again later or add it by hand.';
+  if(c==='no_key')return 'AI isn\u2019t set up yet. Add your free key in Settings, then AI.';
+  if(c==='rate_limited')return 'Google is limiting requests right now. Wait a minute and try again.';
+  if(c==='no_free')return 'Google says your key has no free AI left for now. Free limits reset daily, at midnight Pacific time.'+g;
   if(c==='session_expired')return 'Sign in to Claude again, then try once more.';
   if(c==='cancelled')return 'Stopped.';
-  if(c==='offline')return 'You\u2019re offline. Try again when you have a connection.';
-  if(c==='daily_limit')return `You\u2019ve used today\u2019s ${AIX.limit()} AI lookups on this device. It resets tomorrow.`;
-  if(c==='bad_key')return 'The AI key was refused. Check it in Settings, then AI.';
+  if(c==='offline')return 'Your phone is offline. Try again when you have a connection.';
+  if(c==='network')return 'Fit couldn\u2019t connect to Google. Check your connection, and if you use a content blocker or VPN, try turning it off.';
+  if(c==='daily_limit')return `You\u2019ve used today\u2019s ${AIX.limit()} AI lookups on this phone. It resets tomorrow, or raise the limit in Settings, then AI.`;
+  if(c==='bad_key')return 'Google says the key isn\u2019t valid. Copy it again from AI Studio and paste the whole thing in Settings, then AI.';
+  if(c==='forbidden')return 'Google blocked this key. This often happens with work or school Google accounts, so try a key from a personal Gmail account.'+g;
+  if(c==='region')return 'Google\u2019s free AI isn\u2019t available where you are.'+g;
+  if(c==='no_model')return 'Google doesn\u2019t offer the chosen AI model to your key. Open Settings, then AI, and tap Save to pick one that works.'+g;
+  if(c==='bad_request')return 'Google rejected the request.'+g;
+  if(c==='blocked')return 'Google\u2019s safety filter blocked that request. Try rewording it.';
   if(c==='invalid_json')return 'The AI answer came back garbled. Try again, or try a shorter request.';
-  return 'That didn\u2019t work. Try again in a moment.'}
+  return 'That didn\u2019t work. Try again in a moment.'+g}
 
 /* ================= ui state & render ================= */
 const st={tab:'today',page:null,foodDate:null,kit:'inv',loc:'all',q:'',prog:'',lookup:null,lookupBusy:false,recipes:ls.get('fit.recipes',null),recBusy:false,recOpt:{meal:'any',protein:true,time:'45'},sheet:null,draft:ls.get('fit.draft',null),imp:null,wtRange:90,histN:60};
@@ -375,7 +414,7 @@ document.addEventListener('click',e=>{
   if(b.tagName!=='INPUT'&&b.tagName!=='LABEL'){const a=document.activeElement;if(a&&a!==b&&$('#view').contains(a))a.blur()}
   f(b.dataset.v,b,e);
 });
-document.addEventListener('submit',e=>{e.preventDefault();A[e.target.dataset.form]?.(e.target)});
+document.addEventListener('submit',e=>{e.preventDefault();const f=e.target,keep=f.dataset.form==='grocAdd'||f.dataset.form==='leAdd';const a=document.activeElement;if(!keep&&a&&f.contains(a)&&a.blur)a.blur();A[f.dataset.form]?.(f)});
 document.addEventListener('change',e=>{const t=e.target,d=t.dataset;
   if(d.set!=null)A.setOne(d.set,t.type==='checkbox'?t.checked:t.value);
   if(d.le!=null)A.leRename(d.le,t.value);
@@ -631,16 +670,18 @@ PAGES['set/time']={t:'Calendar and time',v:()=>{const s=settings();return grp(nu
 PAGES['set/ai']={t:'AI',v:()=>{const s=settings(),K=AIX.keyCfg()||{};let h='';
   if(AIX.claude)h+=grp(null,`<div class="pad small">Food lookup, recipe search and reading your notes use your own Claude account, included with your plan.${AIX.web?' Recipe search checks the web for real recipe pages.':''}</div>`);
   else{
-    h+=K.key?grp(null,`<div class="pad small"><b style="color:var(--green)">AI is on.</b> ${AIX.used()} of ${AIX.limit()} free lookups used today on this phone.</div>`):grp('Turn on free AI in about 2 minutes',`<div class="pad small" style="line-height:1.5">Food lookup, recipe search and reading your old notes use Google\u2019s Gemini AI. It\u2019s free with your own key, which you get from Google like this:
+    if(st.keyErr||st.keyOk)h+=`<div class="note" style="margin-top:4px"><span class="grow small" style="color:${st.keyErr?'var(--red)':'var(--green)'}">${esc(st.keyErr||st.keyOk)}</span></div>`;
+    h+=K.key?grp(null,`<div class="pad small"><b style="color:var(--green)">AI is on.</b> ${AIX.used()} of ${AIX.limit()} free lookups used today on this phone. Model: ${esc(K.model||'gemini-flash-latest')}.${K.noSearch>Date.now()?' Google doesn\u2019t include web search with your free key, so recipes come without verified links.':''}<div class="row" style="margin-top:10px"><button class="btns" data-a="keyTest" ${st.keyBusy?'disabled':''}>${st.keyBusy?'<span class="spin"></span> Testing':'Test AI now'}</button></div></div>`):grp('Turn on free AI in about 2 minutes',`<div class="pad small" style="line-height:1.5">Food lookup, recipe search and reading your old notes use Google\u2019s Gemini AI. It\u2019s free with your own key, which you get from Google like this:
     <ol style="padding-left:20px;margin:10px 0 0">
     <li>Tap <b>Open Google AI Studio</b> below. It opens in Safari.</li>
-    <li>Sign in with any Google account, like a Gmail address.</li>
+    <li>Sign in with a personal Google account, like a Gmail address. Work and school accounts often have AI Studio turned off.</li>
     <li>If Google shows its terms, accept them. Google usually makes your first key for you.</li>
     <li>If you don\u2019t see a key, tap <b>Create API key</b>.</li>
-    <li>Tap the copy button next to the key. It\u2019s a long mix of letters and numbers.</li>
-    <li>Come back to Fit, tap <b>Paste</b> below, then <b>Save</b>. Fit checks that the key works.</li></ol>
+    <li>Tap the key, then the copy button next to it. It starts with AIza and is a long mix of letters and numbers.</li>
+    <li>Switch back to Fit the same way you opened it: the home screen icon if you use that. Safari and the home screen app keep separate settings.</li>
+    <li>Tap <b>Paste</b> below (or touch and hold the key box, then Paste), then <b>Save</b>. Fit checks the key with Google and picks an AI model your key can use.</li></ol>
     <a class="btnp" style="margin-top:14px" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Open Google AI Studio</a></div>`,'You only need the free tier, so skip any offer to add billing.');
-    h+=grp(K.key?'Your key':'Paste your key',`<form data-form="saveKey"><div class="cell"><input class="bare" id="akK" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" value="${esc(K.key||'')}" placeholder="Paste your API key" aria-label="API key"><button type="button" class="btnt" data-a="pasteKey">Paste</button></div><div class="cell"><label class="t" for="akL">Lookups per day</label><input class="bare num" id="akL" inputmode="numeric" value="${esc(K.limit||50)}"></div><details style="padding:0 16px"><summary class="small">Advanced</summary><div class="cell" style="padding:0 0 8px"><label class="t" for="akM">Model</label><input class="bare" id="akM" style="text-align:right;color:var(--ink2)" value="${esc(K.model||'gemini-flash-latest')}"></div></details><div class="cell"><button class="btnt" style="font-weight:600" ${st.keyBusy?'disabled':''}>${st.keyBusy?'<span class="spin"></span> Checking':'Save'}</button><span class="grow"></span>${K.key?'<button type="button" class="btnt red" data-a="clearKey">Remove</button>':''}</div></form>`,'Your key is saved only on this phone and is sent only to Google with your AI requests. The daily cap keeps you well inside Google\u2019s free limits. Anyone using your unlocked phone could see it here.');
+    h+=grp(K.key?'Your key':'Paste your key',`<form data-form="saveKey"><div class="cell"><input class="bare" id="akK" type="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" value="${esc(K.key||'')}" placeholder="Touch and hold here, then Paste" aria-label="API key" style="font-family:ui-monospace,Menlo,monospace;font-size:14px"><button type="button" class="btnt" data-a="pasteKey">Paste</button></div><div class="cell"><label class="t" for="akL">Lookups per day</label><input class="bare num" id="akL" inputmode="numeric" value="${esc(K.limit||50)}"></div><details style="padding:0 16px"><summary class="small">Advanced</summary><div class="cell" style="padding:0 0 8px"><label class="t" for="akM">Model</label><input class="bare" id="akM" style="text-align:right;color:var(--ink2)" value="${esc(K.model||'gemini-flash-latest')}"></div></details><div class="cell"><button class="btnt" style="font-weight:600" ${st.keyBusy?'disabled':''}>${st.keyBusy?'<span class="spin"></span> Checking':'Save'}</button><span class="grow"></span>${K.key?'<button type="button" class="btnt red" data-a="clearKey">Remove</button>':''}</div></form>`,'Your key is saved only on this phone and is sent only to Google with your AI requests. The daily cap keeps you well inside Google\u2019s free limits. Anyone using your unlocked phone could see it here.');
   }
   h+=grp('About me, for the AI',`<div class="pad"><textarea data-set="aiNotes" placeholder="e.g. I use 93% lean ground beef. My protein shake is 160 cal, 30 g protein. No pork." style="min-height:90px">${esc(s.aiNotes)}</textarea></div>`,'Used for food lookups and recipe ideas. Add anything that makes estimates more accurate.');
   return h}};
@@ -664,14 +705,19 @@ A.leRename=(v,name)=>{const [k,i]=v.split('|');const L=settings()[k].map(x=>({..
 A.leMove=v=>{const [k,i,d]=v.split('|');const L=settings()[k].map(x=>({...x}));const a=+i,b=a+(+d);if(b<0||b>=L.length)return;[L[a],L[b]]=[L[b],L[a]];setS({[k]:L})};
 A.leDel=v=>{const [k,i]=v.split('|');const L=settings()[k].filter((_,j)=>j!==+i);if(!L.length)return;setS({[k]:L})};
 A.leAdd=f=>{const k=f.dataset.key,inp=f.querySelector('[name=n]'),n=inp.value.trim();if(!n)return;const L=settings()[k].concat([{id:k==='exercises'?n:uid(),name:n}]);setS({[k]:L});inp.value=''};
-A.saveKey=async()=>{const key=$('#akK').value.replace(/\s+/g,'');if(!key)return toast('Paste your key first.');const cfg={key,model:$('#akM').value.trim()||'gemini-flash-latest',limit:num($('#akL').value)||50};const prev=ls.get('fit.aikey',null);
-  ls.set('fit.aikey',cfg);st.keyBusy=true;render();
-  try{await gemini('Reply with only the word ok.',{});toast('Key works. AI is on.')}
-  catch(e){if(e?.code==='bad_key'){if(prev)ls.set('fit.aikey',prev);else ls.del('fit.aikey');toast('Google refused that key. Copy it again from AI Studio and paste it in full.')}else if(e?.code==='rate_limited')toast('Key saved. Google says it\u2019s busy right now, so try a lookup in a minute.');else toast('Key saved, but Fit couldn\u2019t reach Google to check it. Try a lookup when you\u2019re online.')}
+A.saveKey=async()=>{const raw=$('#akK').value,key=raw.replace(/\s+/g,'').replace(/^.*?(AIza[0-9A-Za-z_\-]{20,}).*$/,'$1');if(!key)return toast('Paste your key first.');
+  const limit=num($('#akL').value)||50,manual=$('#akM').value.trim();st.keyBusy=true;st.keyErr='';st.keyOk='';render();
+  try{
+    const {cands,searchAlts}=await pickModels(key);const order=manual&&manual!==(AIX.keyCfg()?.model)?[manual,...cands]:cands;let model=null,lastE=null;
+    for(const m of order.slice(0,4)){try{await gfetch('models/'+encodeURIComponent(m)+':generateContent',{key,body:{contents:[{role:'user',parts:[{text:'Reply with only the word ok.'}]}]}});model=m;break}catch(e){lastE=e;if(!['no_free','no_model','rate_limited'].includes(e?.code))throw e}}
+    if(!model)throw lastE||{code:'no_model'};
+    ls.set('fit.aikey',{key,model,alts:cands.filter(x=>x!==model).slice(0,2),searchAlts,limit});st.keyOk=`Key works. Fit will use ${model}.`;toast('Key works. AI is on.');
+  }catch(e){st.keyErr=aiErr(e);if(e?.code==='bad_key'||e?.code==='forbidden'||e?.code==='region'){}else if(['network','offline','rate_limited','upstream_error'].includes(e?.code)){ls.set('fit.aikey',{key,model:manual||'gemini-flash-latest',limit});st.keyErr+=' Your key is saved, so Fit will try again on your next lookup.'}}
   st.keyBusy=false;render()};
-A.pasteKey=async()=>{try{const t=await navigator.clipboard.readText();if(t){$('#akK').value=t.trim();$('#akK').type='text'}}catch{$('#akK').focus();toast('Touch and hold the box, then tap Paste.')}};
+A.pasteKey=async()=>{const i=$('#akK');try{const t=await navigator.clipboard.readText();if(t)i.value=t.trim();else throw 0}catch{i.focus();toast('Touch and hold the key box, then tap Paste.')}};
+A.keyTest=async()=>{st.keyBusy=true;st.keyErr='';st.keyOk='';render();try{const r=await gemini('Reply with only the word ok.',{});st.keyOk='Working. Google answered: '+String(r.text||'').trim().slice(0,20)}catch(e){st.keyErr=aiErr(e)}st.keyBusy=false;render()};
 A.aiSetup=()=>openPage('set/ai');
-A.clearKey=()=>{ls.del('fit.aikey');toast('Key removed.');render()};
+A.clearKey=()=>{ls.del('fit.aikey');st.keyErr='';st.keyOk='';toast('Key removed.');render()};
 A.wipe=(v,b)=>{if(!b.dataset.sure){b.dataset.sure='1';b.querySelector('.t').textContent='Tap again to erase everything';setTimeout(()=>{if(b.isConnected){delete b.dataset.sure;b.querySelector('.t').textContent='Erase all data'}},4000);return}
   (async()=>{for(const c of COLS)for(const id of [...S[c].keys()])await del(c,id,false);ls.del('fit.draft');st.draft=null;toast('Everything was erased.');go('today')})()};
 
@@ -955,6 +1001,6 @@ route();render();
 })();
 }
 </script>
-<script>if('serviceWorker' in navigator&&location.protocol==='https:')addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));</script>
+<script>if('serviceWorker' in navigator&&location.protocol==='https:')addEventListener('load',()=>navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).then(r=>r.update()).catch(()=>{}));</script>
 </body>
 </html>
