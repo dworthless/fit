@@ -38,15 +38,18 @@ To update the app later, upload the new `index.html`, then change the version (f
 
 ### Turn on the AI features (free)
 
-Food lookup, recipe search and reading old workout notes use Google's Gemini AI. It's free for personal use with your own key.
+Food lookup, recipe search and reading old workout notes use Google's Gemini AI. It's free with your own key, and the app walks you through it: tap **Set up** on the Today screen, or the gear (top right), then **AI**.
 
-1. Go to **aistudio.google.com** and sign in with a Google account.
-2. Open **Get API key** (or **API keys**) and create a key. You don't need to add a credit card for the free tier.
-3. In the app, tap the gear (top right), then **AI**, paste the key and tap **Save**.
+1. Tap **Open Google AI Studio** in the app (or go to https://aistudio.google.com/apikey in Safari).
+2. Sign in with any Google account, like a Gmail address.
+3. If Google shows its terms, accept them. Google usually makes your first key for you.
+4. If you don't see a key, tap **Create API key**.
+5. Tap the copy button next to the key. It's a long mix of letters and numbers.
+6. Back in the app, tap **Paste**, then **Save**. The app checks the key with Google and tells you if it works.
 
-The app allows 50 AI lookups a day on each phone by default, so a free key won't run out. You can change that number in the same place. Google also sets its own daily free limits.
+You only need the free tier, so skip any offer to add billing. The app allows 50 AI lookups a day on each phone by default (you can change it), which keeps you well inside Google's free limits.
 
-Your key is saved only in your phone's browser. Anyone holding your unlocked phone could find it in Settings, then AI.
+Your key is saved only on your phone and is sent only to Google with your AI requests. Anyone holding your unlocked phone could find it in Settings, then AI.
 
 ### Bring in old workout notes from iPhone Notes
 
