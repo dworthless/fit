@@ -1,5 +1,5 @@
 // Keeps the app working offline. Bump VERSION when you upload a new index.html.
-const VERSION = 'fit-v4';
+const VERSION = 'fit-v5';
 const FILES = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './apple-touch-icon.png', './favicon-64.png'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(VERSION).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));
